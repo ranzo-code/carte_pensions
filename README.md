@@ -1,0 +1,62 @@
+# Carte des pensions et repères
+
+Une page web à ouvrir sur Android (ou sur un PC). Elle affiche les pensions recensées sur une vraie carte, avec la note d'Élodie, des filtres et vos propres repères. Les notes et les repères sont partagés entre vos téléphones grâce à Supabase.
+
+Il faut compter environ 15 minutes, une seule fois, de préférence depuis un PC.
+
+## 1. Supabase : créer les tables
+
+1. Dans ton projet Supabase (un projet gratuit dédié est le plus simple), ouvre **SQL Editor**.
+2. Colle tout le contenu de `supabase.sql`, puis clique sur **Run**. Le message doit être « Success ».
+3. Récupère deux valeurs :
+   - l'adresse du projet (`https://xxxx.supabase.co`), dans **Project Settings > Data API** (ou via le bouton **Connect**) ;
+   - la clé publique, dans **Settings > API Keys**, onglet **Publishable and secret API keys** : la **publishable key** (`sb_publishable_…`). Prends celle-ci plutôt que l'ancienne clé `anon` (`eyJ…`), que Supabase supprime d'ici fin 2026. La page accepte les deux.
+
+Ne colle jamais la clé `service_role` ni la clé `secret` dans la page.
+
+## 2. GitHub Pages : mettre la page en ligne
+
+1. Sur GitHub, crée un nouveau dépôt **public** (par exemple `carte-pensions`). Les comptes gratuits ne peuvent publier une page qu'à partir d'un dépôt public.
+2. Dans le dépôt, clique sur **Add file > Upload files** et glisse **tout le contenu** du dossier : `index.html`, `app.js`, `config.js`, `manifest.webmanifest`, `supabase.sql`, `README.md` et les dossiers `data` et `icons`. Puis clique sur **Commit changes**.
+3. Ouvre `config.js` dans GitHub, clique sur le crayon, colle l'adresse et la clé entre les guillemets, puis **Commit changes** :
+
+   ```js
+   window.CARTE_CONFIG = {
+     supabaseUrl: "https://xxxx.supabase.co",
+     supabaseAnonKey: "sb_publishable_xxxx"
+   };
+   ```
+
+4. Va dans **Settings > Pages**. Sous *Build and deployment*, choisis **Deploy from a branch**, puis la branche `main` et le dossier `/ (root)`. Clique sur **Save**.
+5. Une ou deux minutes plus tard, la page est disponible à l'adresse `https://TON-PSEUDO.github.io/carte-pensions/`.
+
+En haut de la page, un point vert accompagné de « Partagé » confirme que Supabase répond. Si c'est écrit « Mode local », `config.js` est vide ou mal rempli.
+
+## 3. Sur le téléphone d'Élodie
+
+Ouvre le lien dans Chrome, puis **menu ⋮ > Ajouter à l'écran d'accueil**. La carte s'ouvre ensuite comme une appli.
+
+- **Toucher un point** ouvre la fiche : coordonnées, tarifs, sources, itinéraire, note sur 5, statut, foin et ânes vérifiés par téléphone, commentaire.
+- **Filtres** : par région, département, zone, note minimale, statut, pension confirmée, box + paddock, ânes, foin.
+- **Ajouter**, ou un **appui long** sur la carte : place un repère (logement, travail, terrain, pension trouvée par vous, autre).
+- **Le bouton en haut à droite de la carte** change le fond : épuré, plan IGN avec les lieux-dits, photo aérienne ou relief.
+- **⋯** : état de la synchronisation, export et import d'un fichier de sauvegarde, légende.
+
+Sans réseau, les modifications restent sur le téléphone et partent dès que la connexion revient.
+
+## D'où viennent les pensions
+
+`data/pensions.json` contient 277 pensions réparties sur toutes les zones ciblées (vérifiées le 2 décembre 2026). Sources :
+
+- l'annuaire pension-chevaux.com (formules et tarifs déclarés par les pensions elles-mêmes, parfois depuis plusieurs années) ;
+- PagesJaunes, catégorie « pensions pour chevaux », département par département ;
+- les fiches des offices de tourisme (Alpes Isère, Auvergne-Rhône-Alpes, Ain, Haute-Loire, Cantal, Thonon, Occitanie, Aveyron) ;
+- quelques annonces (Equirodi, Siteducheval) et le répertoire SIRENE.
+
+Beaucoup de fiches PagesJaunes disent seulement « pension pour chevaux » sans détail ni numéro : elles sont marquées « pension à confirmer ». Le bouton « Chercher le numéro » lance une recherche web sur le nom et la commune. Les filtres « Pension confirmée » et « Box + paddock confirmé » permettent de n'afficher que le plus solide. Chaque fiche affiche ses sources.
+
+## Bon à savoir
+
+- Le dépôt étant public, la clé publique est visible. Elle ne donne accès qu'aux deux tables de la carte, mais quelqu'un qui trouverait le lien pourrait modifier les notes. Exporte une sauvegarde de temps en temps (menu ⋯).
+- Les pensions dont on n'a que la commune sont placées au centre du village, avec un rond en pointillés. Au premier chargement, la page tente de trouver l'adresse exacte avec le service d'adresses de l'IGN. Si c'est encore faux, utilise « Déplacer le point » dans la fiche.
+- Pour ajouter les pensions des autres zones, il suffit de remplacer `data/pensions.json` dans GitHub. Les notes déjà saisies sont conservées.
