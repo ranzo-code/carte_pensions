@@ -23,11 +23,11 @@ Ne colle jamais la clé `service_role` ni la clé `secret` dans la page.
    ```js
    window.CARTE_CONFIG = {
      supabaseUrl: "https://xxxx.supabase.co",
-     supabaseAnonKey: "sb_publishable_xxxx"
+     supabaseAnonKey: "sb_publishable_xxxx",
    };
    ```
 
-4. Va dans **Settings > Pages**. Sous *Build and deployment*, choisis **Deploy from a branch**, puis la branche `main` et le dossier `/ (root)`. Clique sur **Save**.
+4. Va dans **Settings > Pages**. Sous _Build and deployment_, choisis **Deploy from a branch**, puis la branche `main` et le dossier `/ (root)`. Clique sur **Save**.
 5. Une ou deux minutes plus tard, la page est disponible à l'adresse `https://TON-PSEUDO.github.io/carte-pensions/`.
 
 En haut de la page, un point vert accompagné de « Partagé » confirme que Supabase répond. Si c'est écrit « Mode local », `config.js` est vide ou mal rempli.
@@ -43,6 +43,13 @@ Ouvre le lien dans Chrome, puis **menu ⋮ > Ajouter à l'écran d'accueil**. La
 - **⋯** : état de la synchronisation, export et import d'un fichier de sauvegarde, légende.
 
 Sans réseau, les modifications restent sur le téléphone et partent dès que la connexion revient.
+
+## Recherche et itinéraires
+
+- La barre en haut de la carte cherche une pension ou un repère par son nom, ou n'importe quelle adresse, commune ou lieu-dit (service de l'IGN). Une adresse trouvée peut devenir un repère, une destination ou le point de départ.
+- Le bouton « Itinéraire » d'une fiche trace le trajet sur la carte, en voiture ou à pied, avec la distance et la durée. Le départ peut être « Ma position », un repère (le logement, le travail…) ou une adresse.
+- Le point de départ choisi est mémorisé sur le téléphone : chaque fiche de pension affiche alors le temps de trajet depuis ce point.
+- Les durées sont calculées par l'IGN sans tenir compte des bouchons. « Ouvrir dans Google Maps » lance la navigation GPS.
 
 ## D'où viennent les pensions
 

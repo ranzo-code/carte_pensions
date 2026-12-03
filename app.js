@@ -660,11 +660,6 @@
     ]
       .concat(p.types.map((t) => '<span class="tag">' + esc(t) + "</span>"))
       .join("");
-    const dir =
-      "https://www.google.com/maps/dir/?api=1&destination=" +
-      pos.lat.toFixed(6) +
-      "," +
-      pos.lng.toFixed(6);
     const look =
       "https://www.google.com/search?q=" +
       encodeURIComponent(p.nom + " " + p.commune + " téléphone");
@@ -718,6 +713,7 @@
       "<dt>Position</dt><dd>" +
       esc(PREC[pos.prec] || "") +
       "</dd>" +
+      travelLineHTML() +
       "</dl></div>" +
       (p.infos
         ? '<div class="sec"><h3>Ce qu’on sait</h3><p style="margin:0">' +
@@ -725,9 +721,7 @@
           "</p></div>"
         : "") +
       '<div class="actions">' +
-      '<a class="btn hay" href="' +
-      esc(dir) +
-      '" target="_blank" rel="noopener">Itinéraire</a>' +
+      '<button class="btn hay" id="a-route">Itinéraire</button>' +
       (p.tel
         ? '<a class="btn" href="tel:' + esc(tel) + '">Appeler</a>'
         : '<a class="btn" href="' +
@@ -766,6 +760,14 @@
         { kind: "move", target: "p", id },
         "Touchez la nouvelle position de « " + p.nom + " »",
       );
+    $("a-route").onclick = () =>
+      openRoute({
+        nom: p.nom,
+        lat: pos.lat,
+        lng: pos.lng,
+        back: { kind: "p", id },
+      });
+    fillTravelLine({ lat: pos.lat, lng: pos.lng });
     const rs = $("a-reset");
     if (rs) rs.onclick = () => saveSuivi(id, { lat: null, lng: null }, true);
     if (!keep) focusOn(pos.lat, pos.lng, 12);
@@ -780,11 +782,8 @@
       S.sel = { kind: "r", id };
       renderMarkers();
     }
-    const dir =
-      "https://www.google.com/maps/dir/?api=1&destination=" +
-      (+r.lat).toFixed(6) +
-      "," +
-      (+r.lng).toFixed(6);
+    const st = getStart(),
+      isStart = st && st.src === "rep" && st.id === r.id;
     const html =
       '<div class="tags"><span class="tag" style="background:' +
       t.color +
@@ -802,9 +801,15 @@
       (r.type === "pension"
         ? noteBoxHTML("r:" + r.id, S.suivi["r:" + r.id] || {}, true)
         : "") +
-      '<div class="actions"><a class="btn hay" href="' +
-      esc(dir) +
-      '" target="_blank" rel="noopener">Itinéraire</a>' +
+      (isStart
+        ? '<p class="small">C’est le point de départ des trajets affichés dans les fiches.</p>'
+        : st && st.src !== "gps"
+          ? '<dl class="kv">' + travelLineHTML() + "</dl>"
+          : "") +
+      '<div class="actions"><button class="btn hay" id="r-route">Itinéraire</button>' +
+      (isStart
+        ? ""
+        : '<button class="btn" id="r-start">Point de départ</button>') +
       '<button class="btn" id="r-edit">Modifier</button><button class="btn" id="r-move">Déplacer</button><button class="btn danger" id="r-del">Supprimer</button></div>' +
       '<p class="small">Ajouté le ' +
       esc(new Date(r.created_at).toLocaleDateString("fr-FR")) +
@@ -812,6 +817,21 @@
     openSheet(r.nom, t.label, html, { kind: "r", id });
     if (r.type === "pension") bindNoteBox("r:" + r.id);
     $("r-edit").onclick = () => openRepereForm(Object.assign({}, r));
+    $("r-route").onclick = () =>
+      openRoute({
+        nom: r.nom,
+        lat: +r.lat,
+        lng: +r.lng,
+        back: { kind: "r", id: r.id },
+      });
+    const rsb = $("r-start");
+    if (rsb)
+      rsb.onclick = () => {
+        setStart({ src: "rep", id: r.id, nom: r.nom });
+        toast("Point de départ : " + r.nom);
+        openRepere(r.id, true);
+      };
+    if (!isStart) fillTravelLine({ lat: +r.lat, lng: +r.lng });
     $("r-move").onclick = () =>
       startMode(
         { kind: "move", target: "r", id },
@@ -896,6 +916,11 @@
         updated_at: now,
       };
       saveRepere(row);
+      if (d.fromPlace) {
+        clearPlace();
+        $("q").value = "";
+        $("qClear").hidden = true;
+      }
       toast(isNew ? "Repère ajouté" : "Repère enregistré");
       openRepere(row.id);
     };
@@ -1552,7 +1577,7 @@
   };
 
   /* ---------- modes (ajout, déplacement) ---------- */
-  function chooseType(latlng) {
+  function chooseType(latlng, nom) {
     const card =
       '<h2>Ajouter un repère</h2><p class="small" style="margin-top:0">' +
       (latlng
@@ -1580,6 +1605,8 @@
                 type: b.dataset.t,
                 lat: latlng.lat,
                 lng: latlng.lng,
+                nom: nom || "",
+                fromPlace: !!nom,
               });
             else
               startMode(
@@ -1594,6 +1621,8 @@
     S.mode = m;
     $("bannerText").textContent = text;
     $("banner").classList.add("on");
+    document.body.classList.add("moding");
+    closeSugg();
     map.getContainer().style.cursor = "crosshair";
     if (window.innerWidth < 900) {
       $("sheet").classList.remove("open");
@@ -1603,6 +1632,7 @@
   function endMode() {
     S.mode = null;
     $("banner").classList.remove("on");
+    document.body.classList.remove("moding");
     map.getContainer().style.cursor = "";
   }
   $("bannerCancel").onclick = () => {
@@ -1688,6 +1718,654 @@
     el._t = setTimeout(() => el.classList.remove("on"), 2200);
   }
 
+  /* ---------- recherche d'adresse ---------- */
+  // Si index.html n'a pas encore été mis à jour, on ajoute les éléments manquants pour que rien ne plante.
+  if (!$("q"))
+    document.body.insertAdjacentHTML(
+      "beforeend",
+      '<div class="search" id="search" hidden><div class="box"><input type="search" id="q"><button class="x" id="qClear" hidden>×</button></div><div class="sugg" id="sugg"></div></div>',
+    );
+  if (!$("routeChip"))
+    document.body.insertAdjacentHTML(
+      "beforeend",
+      '<div class="routechip" id="routeChip" hidden><button id="routeChipOpen"></button><button id="routeChipClose">×</button></div>',
+    );
+  const GEOPF = "https://data.geopf.fr";
+  let searchMarker = null,
+    sTimer = null,
+    sAbort = null;
+  const pinIcon = L.divIcon({
+    className: "",
+    html: '<div class="pin"></div>',
+    iconSize: [30, 30],
+    iconAnchor: [15, 30],
+  });
+  async function addrSearch(q, signal) {
+    const u =
+      GEOPF +
+      "/geocodage/completion/?text=" +
+      encodeURIComponent(q) +
+      "&maximumResponses=8";
+    const r = await fetch(u, { signal });
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    const j = await r.json(),
+      seen = new Set(),
+      out = [];
+    (j.results || []).forEach((x) => {
+      if (typeof x.x !== "number" || typeof x.y !== "number" || !x.fulltext)
+        return;
+      const k = norm(x.fulltext.split(",")[0]) + "|" + (x.zipcode || "");
+      if (seen.has(k)) return;
+      seen.add(k);
+      out.push({ nom: x.fulltext, kind: x.kind || "", lat: x.y, lng: x.x });
+    });
+    return out.slice(0, 6);
+  }
+  function localSearch(q) {
+    const n = norm(q),
+      out = [];
+    S.pensions.forEach((p) => {
+      if (norm(p.nom).includes(n) || norm(p.commune).includes(n))
+        out.push({
+          t: "p",
+          id: p.id,
+          nom: p.nom,
+          sub: p.commune + " · " + p.zone,
+        });
+    });
+    S.reperes.forEach((r) => {
+      if (norm(r.nom).includes(n))
+        out.push({
+          t: "r",
+          id: r.id,
+          nom: r.nom,
+          sub: (RTYPES[r.type] || RTYPES.autre).label,
+        });
+    });
+    return out.slice(0, 5);
+  }
+  function closeSugg() {
+    $("sugg").classList.remove("on");
+    $("sugg").innerHTML = "";
+  }
+  function renderSugg(local, addr, msg) {
+    S.sugg = local.concat(addr || []);
+    let h = "";
+    if (local.length)
+      h +=
+        "<h4>Sur la carte</h4>" +
+        local
+          .map(
+            (x, i) =>
+              '<button data-i="' +
+              i +
+              '">' +
+              esc(x.nom) +
+              "<small>" +
+              esc(x.sub) +
+              "</small></button>",
+          )
+          .join("");
+    if (addr && addr.length)
+      h +=
+        "<h4>Adresses et lieux</h4>" +
+        addr
+          .map(
+            (x, i) =>
+              '<button data-i="' +
+              (local.length + i) +
+              '">' +
+              esc(x.nom) +
+              "</button>",
+          )
+          .join("");
+    if (msg) h += '<div class="msg">' + esc(msg) + "</div>";
+    $("sugg").innerHTML = h;
+    $("sugg").classList.toggle("on", !!h);
+    $("sugg")
+      .querySelectorAll("[data-i]")
+      .forEach((b) => (b.onclick = () => pickSugg(S.sugg[+b.dataset.i])));
+  }
+  function runSearch() {
+    const q = $("q").value.trim();
+    $("qClear").hidden = !q;
+    clearTimeout(sTimer);
+    if (sAbort) sAbort.abort();
+    if (q.length < 2) {
+      closeSugg();
+      return;
+    }
+    const local = localSearch(q);
+    if (q.length < 3) {
+      renderSugg(local, [], local.length ? "" : "Continue à taper…");
+      return;
+    }
+    renderSugg(local, [], "Recherche des adresses…");
+    sTimer = setTimeout(async () => {
+      sAbort = new AbortController();
+      try {
+        const a = await addrSearch(q, sAbort.signal);
+        renderSugg(local, a, a.length || local.length ? "" : "Aucun résultat.");
+      } catch (e) {
+        if (e.name !== "AbortError")
+          renderSugg(
+            local,
+            [],
+            "Recherche d’adresse indisponible (pas de connexion ?).",
+          );
+      }
+    }, 300);
+  }
+  $("q").addEventListener("input", runSearch);
+  $("q").addEventListener("focus", () => {
+    if ($("q").value.trim().length >= 2) runSearch();
+  });
+  $("q").addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && S.sugg && S.sugg.length) {
+      e.preventDefault();
+      pickSugg(S.sugg[0]);
+    }
+  });
+  $("qClear").onclick = () => {
+    $("q").value = "";
+    $("qClear").hidden = true;
+    closeSugg();
+    clearPlace();
+  };
+  document.addEventListener("pointerdown", (e) => {
+    if (!$("search").contains(e.target)) closeSugg();
+  });
+  function pickSugg(x) {
+    if (!x) return;
+    closeSugg();
+    $("q").blur();
+    if (x.t === "p") {
+      clearPlace();
+      openPension(x.id);
+      return;
+    }
+    if (x.t === "r") {
+      clearPlace();
+      openRepere(x.id);
+      return;
+    }
+    showPlace(x);
+  }
+  function showPlace(pl) {
+    S.place = pl;
+    if (searchMarker) searchMarker.setLatLng([pl.lat, pl.lng]);
+    else {
+      searchMarker = L.marker([pl.lat, pl.lng], {
+        icon: pinIcon,
+        zIndexOffset: 800,
+        title: pl.nom,
+      }).addTo(map);
+      searchMarker.on("click", () => S.place && openPlace(S.place));
+    }
+    const z =
+      pl.kind === "housenumber"
+        ? 17
+        : pl.kind === "street"
+          ? 16
+          : /commune|administratif|municipality/.test(pl.kind)
+            ? 13
+            : 15;
+    map.setView([pl.lat, pl.lng], z);
+    openPlace(pl);
+  }
+  function clearPlace() {
+    if (searchMarker) {
+      map.removeLayer(searchMarker);
+      searchMarker = null;
+    }
+    S.place = null;
+  }
+  function openPlace(pl) {
+    const html =
+      '<p style="margin-top:0">' +
+      esc(pl.nom) +
+      "</p>" +
+      '<div class="actions"><button class="btn pri" id="pl-add">Ajouter comme repère</button>' +
+      '<button class="btn hay" id="pl-route">Itinéraire jusqu’ici</button>' +
+      '<button class="btn" id="pl-start">Choisir comme point de départ</button>' +
+      '<button class="btn" id="pl-clear">Retirer le point</button></div>' +
+      '<p class="small">Point de départ : chaque fiche de pension affichera le temps de trajet depuis cette adresse.</p>';
+    openSheet("Adresse trouvée", "", html, { kind: "place" });
+    $("pl-add").onclick = () =>
+      chooseType({ lat: pl.lat, lng: pl.lng }, pl.nom);
+    $("pl-route").onclick = () =>
+      openRoute({
+        nom: pl.nom,
+        lat: pl.lat,
+        lng: pl.lng,
+        back: { kind: "place" },
+      });
+    $("pl-start").onclick = () => {
+      setStart({ src: "addr", nom: pl.nom, lat: pl.lat, lng: pl.lng });
+      toast("Point de départ enregistré");
+    };
+    $("pl-clear").onclick = () => {
+      clearPlace();
+      $("q").value = "";
+      $("qClear").hidden = true;
+      closeSheet();
+    };
+  }
+
+  /* ---------- itinéraire ---------- */
+  const routeLayer = L.layerGroup().addTo(map);
+  const RCACHE = {};
+  const PROFILES = {
+    car: { label: "Voiture", gm: "driving", txt: "en voiture" },
+    pedestrian: { label: "À pied", gm: "walking", txt: "à pied" },
+  };
+  const fmtKm = (km) =>
+    (km < 10 ? km.toFixed(1) : String(Math.round(km))).replace(".", ",") +
+    " km";
+  const fmtMin = (m) => {
+    m = Math.max(1, Math.round(m));
+    if (m < 60) return m + " min";
+    const h = Math.floor(m / 60),
+      r = m % 60;
+    return h + " h" + (r ? " " + String(r).padStart(2, "0") : "");
+  };
+  const ll6 = (p) => (+p.lng).toFixed(6) + "," + (+p.lat).toFixed(6);
+  async function computeRoute(a, b, profile) {
+    const key = ll6(a) + ">" + ll6(b) + ">" + profile;
+    if (RCACHE[key]) return RCACHE[key];
+    const u =
+      GEOPF +
+      "/navigation/itineraire?resource=bdtopo-osrm&profile=" +
+      profile +
+      "&optimization=fastest" +
+      "&start=" +
+      ll6(a) +
+      "&end=" +
+      ll6(b) +
+      "&geometryFormat=geojson&getSteps=false&distanceUnit=kilometer&timeUnit=minute";
+    const r = await fetch(u);
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    const j = await r.json();
+    if (
+      !j.geometry ||
+      !Array.isArray(j.geometry.coordinates) ||
+      typeof j.distance !== "number"
+    )
+      throw new Error("réponse sans trajet");
+    return (RCACHE[key] = {
+      km: j.distance,
+      min: j.duration,
+      coords: j.geometry.coordinates,
+    });
+  }
+  function getStart() {
+    const s = store.get("routeStart", null);
+    if (!s) return null;
+    if (s.src === "rep") {
+      const r = S.reperes.find((x) => x.id === s.id);
+      return r
+        ? { src: "rep", id: r.id, nom: r.nom, lat: +r.lat, lng: +r.lng }
+        : null;
+    }
+    return s;
+  }
+  function setStart(s) {
+    store.set(
+      "routeStart",
+      s.src === "rep" ? { src: "rep", id: s.id, nom: s.nom } : s,
+    );
+  }
+  function profile() {
+    return PROFILES[store.get("routeProfile", "car")]
+      ? store.get("routeProfile", "car")
+      : "car";
+  }
+  function gmapsLink(a, b, prof) {
+    return (
+      "https://www.google.com/maps/dir/?api=1" +
+      (a && a.src !== "gps"
+        ? "&origin=" + (+a.lat).toFixed(6) + "," + (+a.lng).toFixed(6)
+        : "") +
+      "&destination=" +
+      (+b.lat).toFixed(6) +
+      "," +
+      (+b.lng).toFixed(6) +
+      "&travelmode=" +
+      PROFILES[prof].gm
+    );
+  }
+  function drawRoute(res, a, b, prof) {
+    routeLayer.clearLayers();
+    const ll = res.coords.map((c) => [c[1], c[0]]);
+    L.polyline(ll, {
+      color: "#fff",
+      weight: 9,
+      opacity: 0.9,
+      interactive: false,
+    }).addTo(routeLayer);
+    L.polyline(ll, {
+      color: "#1f5fb4",
+      weight: 5,
+      opacity: 0.95,
+      interactive: false,
+    }).addTo(routeLayer);
+    L.circleMarker([a.lat, a.lng], {
+      radius: 8,
+      color: "#fff",
+      weight: 3,
+      fillColor: "#1f5fb4",
+      fillOpacity: 1,
+    })
+      .bindTooltip("Départ : " + a.nom)
+      .addTo(routeLayer);
+    S.route = { a, b, prof, res };
+    $("routeChipOpen").textContent =
+      (prof === "car" ? "🚗 " : "🚶 ") +
+      fmtMin(res.min) +
+      " · " +
+      fmtKm(res.km);
+    $("routeChip").classList.add("on");
+    const bounds = L.latLngBounds(ll);
+    if (window.innerWidth < 900) {
+      const h = $("sheet").classList.contains("open")
+        ? $("sheet").getBoundingClientRect().height
+        : 0;
+      map.fitBounds(bounds, {
+        paddingTopLeft: [24, 120],
+        paddingBottomRight: [24, h + 24],
+        maxZoom: 15,
+      });
+    } else
+      map.fitBounds(bounds, {
+        paddingTopLeft: [40, 110],
+        paddingBottomRight: [460, 40],
+        maxZoom: 15,
+      });
+  }
+  function clearRoute() {
+    routeLayer.clearLayers();
+    S.route = null;
+    $("routeChip").classList.remove("on");
+  }
+  $("routeChipClose").onclick = clearRoute;
+  $("routeChipOpen").onclick = () => {
+    if (S.route) openRoute(S.route.b);
+  };
+  function locateMe() {
+    return new Promise((res, rej) => {
+      if (!navigator.geolocation)
+        return rej(new Error("géolocalisation absente"));
+      navigator.geolocation.getCurrentPosition(
+        (p) =>
+          res({
+            src: "gps",
+            nom: "Ma position",
+            lat: p.coords.latitude,
+            lng: p.coords.longitude,
+          }),
+        () => rej(new Error("position refusée ou indisponible")),
+        { enableHighAccuracy: true, timeout: 12000, maximumAge: 60000 },
+      );
+    });
+  }
+  function openRoute(dest) {
+    const st = getStart(),
+      prof = profile();
+    const reps = S.reperes
+      .filter(
+        (r) =>
+          !(
+            Math.abs(r.lat - dest.lat) < 1e-6 &&
+            Math.abs(r.lng - dest.lng) < 1e-6
+          ),
+      )
+      .sort(
+        (x, y) =>
+          (x.type === "logement" ? 0 : x.type === "travail" ? 1 : 2) -
+            (y.type === "logement" ? 0 : y.type === "travail" ? 1 : 2) ||
+          x.nom.localeCompare(y.nom, "fr"),
+      );
+    const isOn = (src, id) =>
+      st && st.src === src && (src !== "rep" || st.id === id);
+    const chips =
+      '<button class="chip' +
+      (isOn("gps") ? " on" : "") +
+      '" data-s="gps">Ma position</button>' +
+      reps
+        .map(
+          (r) =>
+            '<button class="chip' +
+            (isOn("rep", r.id) ? " on" : "") +
+            '" data-s="rep" data-id="' +
+            esc(r.id) +
+            '">' +
+            esc(r.nom) +
+            "</button>",
+        )
+        .join("") +
+      (st && st.src === "addr"
+        ? '<button class="chip on" data-s="addr-cur">' +
+          esc(st.nom.length > 40 ? st.nom.slice(0, 38) + "…" : st.nom) +
+          "</button>"
+        : "") +
+      '<button class="chip" data-s="addr">Une autre adresse…</button>';
+    const html =
+      '<div class="field" style="margin-top:0"><span class="flabel">Départ</span><div class="chips" id="rt-start">' +
+      chips +
+      "</div></div>" +
+      '<div class="field" id="rt-addr" hidden><label for="rt-q">Adresse de départ</label><input type="search" id="rt-q" placeholder="ex. 12 rue de la Gare, Vizille" autocomplete="off"><div class="sugg" id="rt-sugg" style="box-shadow:none"></div></div>' +
+      '<div class="field"><span class="flabel">Moyen</span><div class="seg" id="rt-prof">' +
+      Object.entries(PROFILES)
+        .map(
+          ([k, v]) =>
+            '<button data-p="' +
+            k +
+            '" class="' +
+            (k === prof ? "on" : "") +
+            '">' +
+            v.label +
+            "</button>",
+        )
+        .join("") +
+      "</div></div>" +
+      '<div class="rt-res" id="rt-res">' +
+      (st ? "Calcul…" : "Choisis un point de départ.") +
+      "</div>" +
+      '<div class="actions"><a class="btn hay" id="rt-gps" target="_blank" rel="noopener">Ouvrir dans Google Maps</a>' +
+      '<button class="btn" id="rt-clear">Effacer le trajet</button>' +
+      (dest.back
+        ? '<button class="btn" id="rt-back">Retour à la fiche</button>'
+        : "") +
+      "</div>" +
+      '<p class="small">Trajet calculé par l’IGN (Géoplateforme), sans les bouchons. Le point de départ choisi est gardé pour les prochaines fiches.</p>';
+    openSheet("Itinéraire", "Vers : " + dest.nom, html, {
+      kind: "route",
+      dest,
+    });
+    const body = $("sheetBody");
+    const setGps = (a) => {
+      $("rt-gps").href = gmapsLink(a, dest, profile());
+    };
+    setGps(st);
+    const run = async (a) => {
+      $("rt-res").textContent = "Calcul…";
+      setGps(a);
+      try {
+        const res = await computeRoute(a, dest, profile());
+        if (!S.current || S.current.kind !== "route" || S.current.dest !== dest)
+          return;
+        $("rt-res").innerHTML =
+          "<b>" +
+          fmtMin(res.min) +
+          "</b> · " +
+          fmtKm(res.km) +
+          " " +
+          PROFILES[profile()].txt +
+          '<br><span class="small">Depuis : ' +
+          esc(a.nom) +
+          "</span>";
+        drawRoute(res, a, dest, profile());
+      } catch (e) {
+        $("rt-res").textContent =
+          "Trajet impossible à calculer (" +
+          e.message +
+          "). Essaie « Ouvrir dans Google Maps ».";
+      }
+    };
+    const choose = async (b) => {
+      body
+        .querySelectorAll("#rt-start .chip")
+        .forEach((c) => c.classList.toggle("on", c === b));
+      $("rt-addr").hidden = b.dataset.s !== "addr";
+      if (b.dataset.s === "addr") {
+        setTimeout(() => $("rt-q").focus(), 50);
+        return;
+      }
+      if (b.dataset.s === "gps") {
+        $("rt-res").textContent = "Recherche de ta position…";
+        try {
+          const a = await locateMe();
+          setStart(a);
+          run(a);
+        } catch (e) {
+          $("rt-res").textContent =
+            "Position introuvable (" +
+            e.message +
+            "). Choisis un autre départ.";
+        }
+        return;
+      }
+      if (b.dataset.s === "rep") {
+        const r = S.reperes.find((x) => x.id === b.dataset.id);
+        if (r) {
+          const a = {
+            src: "rep",
+            id: r.id,
+            nom: r.nom,
+            lat: +r.lat,
+            lng: +r.lng,
+          };
+          setStart(a);
+          run(a);
+        }
+        return;
+      }
+      const cur = getStart();
+      if (cur) run(cur);
+    };
+    body
+      .querySelectorAll("#rt-start .chip")
+      .forEach((b) => (b.onclick = () => choose(b)));
+    body.querySelectorAll("#rt-prof [data-p]").forEach(
+      (b) =>
+        (b.onclick = () => {
+          store.set("routeProfile", b.dataset.p);
+          body
+            .querySelectorAll("#rt-prof [data-p]")
+            .forEach((x) => x.classList.toggle("on", x === b));
+          const a = S.route && S.route.b === dest ? S.route.a : getStart();
+          if (a && a.src !== "gps") run(a);
+          else if (a) choose(body.querySelector('#rt-start [data-s="gps"]'));
+          else setGps(null);
+        }),
+    );
+    let t = null,
+      ab = null;
+    $("rt-q").addEventListener("input", () => {
+      const q = $("rt-q").value.trim();
+      clearTimeout(t);
+      if (ab) ab.abort();
+      const box = $("rt-sugg");
+      if (q.length < 3) {
+        box.classList.remove("on");
+        box.innerHTML = "";
+        return;
+      }
+      t = setTimeout(async () => {
+        ab = new AbortController();
+        try {
+          const list = await addrSearch(q, ab.signal);
+          box.innerHTML = list.length
+            ? list
+                .map(
+                  (x, i) =>
+                    '<button data-i="' + i + '">' + esc(x.nom) + "</button>",
+                )
+                .join("")
+            : '<div class="msg">Aucun résultat.</div>';
+          box.classList.add("on");
+          box.querySelectorAll("[data-i]").forEach(
+            (btn) =>
+              (btn.onclick = () => {
+                const x = list[+btn.dataset.i],
+                  a = { src: "addr", nom: x.nom, lat: x.lat, lng: x.lng };
+                setStart(a);
+                $("rt-q").blur();
+                box.classList.remove("on");
+                $("rt-addr").hidden = true;
+                run(a);
+              }),
+          );
+        } catch (e) {
+          if (e.name !== "AbortError") {
+            box.innerHTML = '<div class="msg">Recherche indisponible.</div>';
+            box.classList.add("on");
+          }
+        }
+      }, 300);
+    });
+    $("rt-clear").onclick = () => {
+      clearRoute();
+      $("rt-res").textContent = "Trajet effacé.";
+    };
+    const bk = $("rt-back");
+    if (bk)
+      bk.onclick = () => {
+        const v = dest.back;
+        if (v.kind === "p") openPension(v.id, true);
+        else if (v.kind === "r") openRepere(v.id, true);
+        else if (S.place) openPlace(S.place);
+        else closeSheet();
+      };
+    if (st && st.src === "gps")
+      choose(body.querySelector('#rt-start [data-s="gps"]'));
+    else if (st) run(st);
+  }
+  // ligne « temps de trajet » dans les fiches, depuis le point de départ mémorisé (repère ou adresse)
+  function travelLineHTML() {
+    const st = getStart();
+    if (!st || st.src === "gps") return "";
+    return (
+      '<dt>Trajet</dt><dd id="rt-line"><span class="unk">Calcul depuis « ' +
+      esc(st.nom) +
+      " »…</span></dd>"
+    );
+  }
+  async function fillTravelLine(dest) {
+    const st = getStart(),
+      el = $("rt-line");
+    if (!st || st.src === "gps" || !el) return;
+    const prof = profile();
+    try {
+      const res = await computeRoute(st, dest, prof);
+      const e2 = $("rt-line");
+      if (!e2) return;
+      e2.innerHTML =
+        fmtMin(res.min) +
+        " · " +
+        fmtKm(res.km) +
+        " " +
+        PROFILES[prof].txt +
+        '<br><span class="small">depuis « ' +
+        esc(st.nom) +
+        " »</span>";
+    } catch (e) {
+      const e2 = $("rt-line");
+      if (e2)
+        e2.innerHTML = '<span class="unk">Non calculé (connexion ?)</span>';
+    }
+  }
+
   /* ---------- divers ---------- */
   function depFeatures() {
     return (S.deps && S.deps.features) || [];
@@ -1753,7 +2431,8 @@
   };
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") {
-      if (S.mode) $("bannerCancel").click();
+      if ($("sugg").classList.contains("on")) closeSugg();
+      else if (S.mode) $("bannerCancel").click();
       else if ($("modal").classList.contains("on")) $("modal").click();
       else closeSheet();
     }
