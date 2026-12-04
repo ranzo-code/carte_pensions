@@ -1007,8 +1007,19 @@ function drawRoute(res, a, b, prof) {
     map.fitBounds(bounds, { paddingTopLeft: [24, 120], paddingBottomRight: [24, h + 24], maxZoom: 15 });
   } else map.fitBounds(bounds, { paddingTopLeft: [40, 110], paddingBottomRight: [460, 40], maxZoom: 15 });
 }
-function clearRoute() { routeLayer.clearLayers(); S.route = null; $('routeChip').classList.remove('on'); }
-$('routeChipClose').onclick = clearRoute;
+let RGEN = 0; // chaque calcul a un numéro : un calcul arrivé après « Effacer » est ignoré
+function clearRoute(forget) {
+  RGEN++;
+  routeLayer.clearLayers(); S.route = null; $('routeChip').classList.remove('on');
+  if (forget) store.set('routeStart', null);
+}
+function forgetTrips() {
+  clearRoute(true);
+  const v = S.current;
+  if (v && (v.kind === 'p' || v.kind === 'r')) refreshSheetForce();
+  toast('Trajet effacé');
+}
+$('routeChipClose').onclick = forgetTrips;
 $('routeChipOpen').onclick = () => { if (S.route) openRoute(S.route.b); };
 function locateMe() {
   return new Promise((res, rej) => {
@@ -1034,16 +1045,17 @@ function openRoute(dest) {
     '<div class="actions"><a class="btn hay" id="rt-gps" target="_blank" rel="noopener">Ouvrir dans Google Maps</a>' +
     '<button class="btn" id="rt-clear">Effacer le trajet</button>' +
     (dest.back ? '<button class="btn" id="rt-back">Retour à la fiche</button>' : '') + '</div>' +
-    '<p class="small">Trajet calculé par l’IGN (Géoplateforme), sans les bouchons. Le point de départ choisi est gardé pour les prochaines fiches.</p>';
+    '<p class="small">Trajet calculé par l’IGN (Géoplateforme), sans les bouchons. Le point de départ choisi est gardé : chaque fiche affiche le temps de trajet depuis ce point, jusqu’à ce que tu touches « Effacer le trajet ».</p>';
   openSheet('Itinéraire', 'Vers : ' + dest.nom, html, { kind: 'route', dest });
   const body = $('sheetBody');
   const setGps = (a) => { $('rt-gps').href = gmapsLink(a, dest, profile()); };
   setGps(st);
   const run = async (a) => {
+    const g = ++RGEN;
     $('rt-res').textContent = 'Calcul…'; setGps(a);
     try {
       const res = await computeRoute(a, dest, profile());
-      if (!S.current || S.current.kind !== 'route' || S.current.dest !== dest) return;
+      if (g !== RGEN || !S.current || S.current.kind !== 'route' || S.current.dest !== dest) return;
       $('rt-res').innerHTML = '<b>' + fmtMin(res.min) + '</b> · ' + fmtKm(res.km) + ' ' + PROFILES[profile()].txt + '<br><span class="small">Depuis : ' + esc(a.nom) + '</span>';
       drawRoute(res, a, dest, profile());
     } catch (e) { $('rt-res').textContent = 'Trajet impossible à calculer (' + e.message + '). Essaie « Ouvrir dans Google Maps ».'; }
@@ -1054,7 +1066,8 @@ function openRoute(dest) {
     if (b.dataset.s === 'addr') { setTimeout(() => $('rt-q').focus(), 50); return; }
     if (b.dataset.s === 'gps') {
       $('rt-res').textContent = 'Recherche de ta position…';
-      try { const a = await locateMe(); setStart(a); run(a); } catch (e) { $('rt-res').textContent = 'Position introuvable (' + e.message + '). Choisis un autre départ.'; }
+      const g = ++RGEN;
+      try { const a = await locateMe(); if (g !== RGEN) return; setStart(a); run(a); } catch (e) { $('rt-res').textContent = 'Position introuvable (' + e.message + '). Choisis un autre départ.'; }
       return;
     }
     if (b.dataset.s === 'rep') { const r = S.reperes.find(x => x.id === b.dataset.id); if (r) { const a = { src: 'rep', id: r.id, nom: r.nom, lat: +r.lat, lng: +r.lng }; setStart(a); run(a); } return; }
@@ -1086,7 +1099,13 @@ function openRoute(dest) {
       } catch (e) { if (e.name !== 'AbortError') { box.innerHTML = '<div class="msg">Recherche indisponible.</div>'; box.classList.add('on'); } }
     }, 300);
   });
-  $('rt-clear').onclick = () => { clearRoute(); $('rt-res').textContent = 'Trajet effacé.'; };
+  $('rt-clear').onclick = () => {
+    clearRoute(true);
+    body.querySelectorAll('#rt-start .chip').forEach(c => c.classList.remove('on'));
+    const cur = body.querySelector('#rt-start [data-s="addr-cur"]'); if (cur) cur.remove();
+    $('rt-addr').hidden = true; setGps(null);
+    $('rt-res').textContent = 'Trajet effacé. Les fiches n’affichent plus de temps de trajet. Choisis un départ pour en recalculer un.';
+  };
   const bk = $('rt-back');
   if (bk) bk.onclick = () => { const v = dest.back; if (v.kind === 'p') openPension(v.id, true); else if (v.kind === 'r') openRepere(v.id, true); else if (S.place) openPlace(S.place); else closeSheet(); };
   if (st && st.src === 'gps') choose(body.querySelector('#rt-start [data-s="gps"]'));
@@ -1105,7 +1124,8 @@ async function fillTravelLine(dest) {
   try {
     const res = await computeRoute(st, dest, prof);
     const e2 = $('rt-line'); if (!e2) return;
-    e2.innerHTML = fmtMin(res.min) + ' · ' + fmtKm(res.km) + ' ' + PROFILES[prof].txt + '<br><span class="small">depuis « ' + esc(st.nom) + ' »</span>';
+    e2.innerHTML = fmtMin(res.min) + ' · ' + fmtKm(res.km) + ' ' + PROFILES[prof].txt + '<br><span class="small">depuis « ' + esc(st.nom) + ' » · <button class="lnk" id="rt-forget">ne plus afficher</button></span>';
+    const fb = $('rt-forget'); if (fb) fb.onclick = forgetTrips;
   } catch (e) { const e2 = $('rt-line'); if (e2) e2.innerHTML = '<span class="unk">Non calculé (connexion ?)</span>'; }
 }
 
