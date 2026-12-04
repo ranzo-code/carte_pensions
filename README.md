@@ -8,6 +8,7 @@ Il faut compter environ 15 minutes, une seule fois, de préférence depuis un PC
 
 1. Dans ton projet Supabase (un projet gratuit dédié est le plus simple), ouvre **SQL Editor**.
 2. Colle tout le contenu de `supabase.sql`, puis clique sur **Run**. Le message doit être « Success ».
+   Pour les photos, recommence avec `supabase-photos.sql` (nouvelle requête, coller, **Run**). Ce second script crée l'espace de stockage des photos et peut être relancé sans risque.
 3. Récupère deux valeurs :
    - l'adresse du projet (`https://xxxx.supabase.co`), dans **Project Settings > Data API** (ou via le bouton **Connect**) ;
    - la clé publique, dans **Settings > API Keys**, onglet **Publishable and secret API keys** : la **publishable key** (`sb_publishable_…`). Prends celle-ci plutôt que l'ancienne clé `anon` (`eyJ…`), que Supabase supprime d'ici fin 2026. La page accepte les deux.
@@ -17,7 +18,7 @@ Ne colle jamais la clé `service_role` ni la clé `secret` dans la page.
 ## 2. GitHub Pages : mettre la page en ligne
 
 1. Sur GitHub, crée un nouveau dépôt **public** (par exemple `carte-pensions`). Les comptes gratuits ne peuvent publier une page qu'à partir d'un dépôt public.
-2. Dans le dépôt, clique sur **Add file > Upload files** et glisse **tout le contenu** du dossier : `index.html`, `app.js`, `config.js`, `manifest.webmanifest`, `supabase.sql`, `README.md` et les dossiers `data` et `icons`. Puis clique sur **Commit changes**.
+2. Dans le dépôt, clique sur **Add file > Upload files** et glisse **tout le contenu** du dossier : `index.html`, `app.js`, `config.js`, `manifest.webmanifest`, `supabase.sql`, `supabase-photos.sql`, `README.md` et les dossiers `data` et `icons`. Puis clique sur **Commit changes**.
 3. Ouvre `config.js` dans GitHub, clique sur le crayon, colle l'adresse et la clé entre les guillemets, puis **Commit changes** :
 
    ```js
@@ -39,10 +40,11 @@ Ouvre le lien dans Chrome, puis **menu ⋮ > Ajouter à l'écran d'accueil**. La
 - **Toucher un point** ouvre la fiche : coordonnées, tarifs, sources, itinéraire, note sur 5, statut, foin et ânes vérifiés par téléphone, commentaire.
 - **Filtres** : par région, département, zone, note minimale, statut, pension confirmée, box + paddock, ânes, foin.
 - **Ajouter**, ou un **appui long** sur la carte : place un repère (logement, travail, terrain, pension trouvée par vous, autre).
-- **Le bouton en haut à droite de la carte** change le fond : épuré, plan IGN avec les lieux-dits, photo aérienne ou relief.
+- **Photos** : sur chaque fiche de pension ou de repère, « Ajouter des photos » ouvre la galerie ou l'appareil photo (plusieurs à la fois). Toucher une vignette l'agrandit : glisser pour passer à la suivante, « Légende » pour l'annoter, « Supprimer » pour l'effacer pour vous deux.
+- **Le bouton en haut à droite de la carte** change le fond : carte simple, plan IGN avec les lieux-dits, photo aérienne ou relief.
 - **⋯** : état de la synchronisation, export et import d'un fichier de sauvegarde, légende.
 
-Sans réseau, les modifications restent sur le téléphone et partent dès que la connexion revient.
+Sans réseau, les modifications restent sur le téléphone et partent dès que la connexion revient. Les photos, elles, demandent une connexion au moment de l'envoi.
 
 ## Recherche et itinéraires
 
@@ -50,6 +52,14 @@ Sans réseau, les modifications restent sur le téléphone et partent dès que l
 - Le bouton « Itinéraire » d'une fiche trace le trajet sur la carte, en voiture ou à pied, avec la distance et la durée. Le départ peut être « Ma position », un repère (le logement, le travail…) ou une adresse.
 - Le point de départ choisi est mémorisé sur le téléphone : chaque fiche de pension affiche alors le temps de trajet depuis ce point.
 - Les durées sont calculées par l'IGN sans tenir compte des bouchons. « Ouvrir dans Google Maps » lance la navigation GPS.
+
+## Photos : à savoir
+
+- Chaque photo est réduite sur le téléphone avant l'envoi (environ 1 600 pixels, quelques centaines de Ko), avec une vignette légère pour les fiches. L'offre gratuite de Supabase (1 Go de fichiers, 5 Go consultés par mois) suffit ainsi pour plusieurs milliers de photos.
+- Les photos sont lisibles par toute personne qui connaît leur adresse web : à réserver aux façades, écuries, prés. Pas de papiers ni de photos de personnes.
+- Les photos au format HEIC ne sont pas lues : si un téléphone en produit, régler l'appareil photo en JPEG.
+- Supprimer un repère supprime aussi ses photos.
+- Le fichier de sauvegarde contient la liste des photos (liens et légendes), pas les images elles-mêmes.
 
 ## D'où viennent les pensions
 
