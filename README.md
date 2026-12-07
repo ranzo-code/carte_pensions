@@ -18,7 +18,7 @@ Ne colle jamais la clé `service_role` ni la clé `secret` dans la page.
 ## 2. GitHub Pages : mettre la page en ligne
 
 1. Sur GitHub, crée un nouveau dépôt **public** (par exemple `carte-pensions`). Les comptes gratuits ne peuvent publier une page qu'à partir d'un dépôt public.
-2. Dans le dépôt, clique sur **Add file > Upload files** et glisse **tout le contenu** du dossier : `index.html`, `app.js`, `config.js`, `manifest.webmanifest`, `supabase.sql`, `supabase-photos.sql`, `README.md` et les dossiers `data` et `icons`. Puis clique sur **Commit changes**.
+2. Dans le dépôt, clique sur **Add file > Upload files** et glisse **tout le contenu** du dossier : `index.html`, `app.js`, `config.js`, `manifest.webmanifest`, `supabase.sql`, `supabase-photos.sql`, `supabase-contact.sql`, `README.md` et les dossiers `data` et `icons`. Puis clique sur **Commit changes**.
 3. Ouvre `config.js` dans GitHub, clique sur le crayon, colle l'adresse et la clé entre les guillemets, puis **Commit changes** :
 
    ```js
@@ -45,6 +45,16 @@ Ouvre le lien dans Chrome, puis **menu ⋮ > Ajouter à l'écran d'accueil**. La
 - **⋯** : état de la synchronisation, export et import d'un fichier de sauvegarde, légende.
 
 Sans réseau, les modifications restent sur le téléphone et partent dès que la connexion revient. Les photos, elles, demandent une connexion au moment de l'envoi.
+
+## Vérifier les pensions par SMS, email ou message
+
+À lancer une fois dans Supabase (SQL Editor > Run) : `supabase-contact.sql`. Il ajoute le champ « Contacts trouvés ». Sans lui, ce champ reste seulement sur le téléphone où il a été rempli. Le reste marche quand même.
+
+- **Retrouver une fiche à partir d'une réponse** : copie le numéro, l'email ou le nom de l'expéditeur, puis colle-le dans la barre de recherche. Les numéros sont reconnus quelle que soit leur écriture (`06 12…`, `+33 6…`, `06.12…`, même partiellement). La recherche regarde aussi le champ « Contacts trouvés » et les commentaires.
+- **Contacts trouvés** : quand tu trouves un numéro, un email ou une page Facebook pour une pension (par exemple avec « Chercher le numéro »), note-le dans ce champ de la fiche. La recherche retrouvera la fiche quand la réponse arrivera, et le bouton « Appeler » utilise ce numéro.
+- **Coller une réponse reçue** : ce bouton de la fiche ajoute le texte à la fin du commentaire, avec la date et le canal (SMS, email, Facebook…). Une fiche « À contacter » passe en « Contactée ».
+- **Copier** : à côté du téléphone, de l'email et des contacts trouvés, « copier » met l'information dans le presse-papiers.
+- **Liste** : le champ de recherche de la liste accepte aussi un numéro ou un email.
 
 ## Recherche et itinéraires
 

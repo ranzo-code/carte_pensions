@@ -37,6 +37,11 @@ const $ = (id) => document.getElementById(id);
 const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const safeUrl = (u) => (typeof u === 'string' && /^https?:\/\//i.test(u.trim())) ? u.trim() : null;
 const norm = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+// chiffres d'un texte, avec +33 / 0033 ramenés à 0 (pour comparer des numéros écrits n'importe comment)
+const digitsOf = (t) => String(t || '').replace(/(?:\+\s?33|\b0033)\s*(?:\(0\))?\s*(?=[1-9])/g, '0').replace(/\D/g, '');
+const telQuery = (q) => { let d = digitsOf(q); if (d.length === 11 && d.startsWith('33')) d = '0' + d.slice(2); return d; };
+const isTelQuery = (q) => !q.includes('@') && /^[\d\s.+()\/-]+$/.test(q) && telQuery(q).length >= 4;
+const firstPhone = (t) => { const m = String(t || '').match(/(?:(?:\+|00)33\s?(?:\(0\))?\s?|0)[1-9](?:[\s.-]?\d{2}){4}/); return m ? m[0] : ''; };
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 const pick = (o, keys) => { const r = {}; keys.forEach(k => { if (o[k] !== undefined) r[k] = o[k]; }); return r; };
 const uuid = () => (window.crypto && crypto.randomUUID) ? crypto.randomUUID()
@@ -54,6 +59,7 @@ const S = {
   suivi: store.get('suivi', {}),
   reperes: store.get('reperes', []),
   photos: store.get('photos', []), photosErr: null, uploading: null, phNote: null,
+  contactCol: null, contactsLocal: store.get('contactsLocal', {}),
   queue: store.get('queue', []),
   geo: store.get('geo', {}),
   filters: Object.assign({}, DEF_FILTERS, store.get('filters', {})),
@@ -162,7 +168,11 @@ function passes(p) {
   if (f.anes && val(p, 'anes') !== 'oui') return false;
   if (f.foin && val(p, 'foin') !== 'oui') return false;
   if (f.statut && (s.statut || 'À contacter') !== f.statut) return false;
-  if (f.q && !norm([p.nom, p.commune, p.adresse, p.zone, s.commentaire].join(' ')).includes(norm(f.q))) return false;
+  if (f.q) {
+    const q = f.q.trim();
+    if (isTelQuery(q)) { if (!digitsOf([p.tel, s.contact, s.commentaire].join(' ')).includes(telQuery(q))) return false; }
+    else if (!norm([p.nom, p.commune, p.adresse, p.zone, p.email, s.contact, s.commentaire].join(' ')).includes(norm(q))) return false;
+  }
   return true;
 }
 function repPasses(r) {
@@ -258,9 +268,17 @@ function noteBoxHTML(sid, s, withVerif) {
     (withVerif ? '<div class="field"><span class="flabel">Fait son foin sur place ?</span>' + segHTML('foin', s.foin) + '</div>' +
       '<div class="field"><span class="flabel">Accepte les ânes ?</span>' + segHTML('anes', s.anes) + '</div>' +
       '<div class="field"><label for="f-tarif">Tarif annoncé au téléphone ou sur place</label><input type="text" id="f-tarif" placeholder="ex. 380 €/mois box + paddock, foin compris"></div>' : '') +
+    '<div class="field"><label for="f-contact">Contacts trouvés (téléphone, email, page Facebook…)</label><input type="text" id="f-contact" autocomplete="off" placeholder="ex. 06 12 34 56 78 · ecurie@mail.fr">' +
+    '<div class="small" id="contactState">' + esc(contactStateText(sid)) + '</div></div>' +
+    '<div class="actions" style="margin-top:12px"><button class="btn hay" id="f-reply">Coller une réponse reçue</button></div>' +
     '<div class="field"><label for="f-com">Commentaire</label><textarea id="f-com" placeholder="Impressions, contact, disponibilité…"></textarea></div>' +
     '<div class="actions"><button class="btn pri" id="f-save">Enregistrer</button></div>' +
     '<div class="save-state" id="saveState">' + saveStateText(sid) + '</div></div>';
+}
+function contactStateText(sid) {
+  const s = S.suivi[sid] || {};
+  if (REMOTE && s.contact && S.contactsLocal[sid] !== undefined) return 'Gardé sur ce téléphone seulement : lance supabase-contact.sql dans Supabase pour le partager.';
+  return '';
 }
 function saveStateText(sid) {
   const s = S.suivi[sid];
@@ -274,21 +292,29 @@ function bindNoteBox(sid) {
   const body = $('sheetBody'), s = S.suivi[sid] || {};
   const com = $('f-com'); if (com) com.value = s.commentaire || '';
   const tar = $('f-tarif'); if (tar) tar.value = s.tarif_constate || '';
+  const con = $('f-contact'); if (con) con.value = s.contact || '';
   body.querySelectorAll('[data-star]').forEach(b => b.onclick = () => saveSuivi(sid, { note: +b.dataset.star }, true));
   const cl = body.querySelector('[data-clearnote]'); if (cl) cl.onclick = () => saveSuivi(sid, { note: null }, true);
   $('f-statut').onchange = e => saveSuivi(sid, { statut: e.target.value }, true);
   body.querySelectorAll('[data-seg]').forEach(seg => seg.querySelectorAll('button').forEach(b => b.onclick = () =>
     saveSuivi(sid, { [seg.dataset.seg]: b.dataset.v || null }, true)));
   const saveTexts = (rerender) => {
+    const cur = S.suivi[sid] || {};
     const patch = { commentaire: com.value.trim() || null };
     if (tar) patch.tarif_constate = tar.value.trim() || null;
-    const cur = S.suivi[sid] || {};
-    if ((cur.commentaire || null) === patch.commentaire && (!tar || (cur.tarif_constate || null) === patch.tarif_constate)) { if (rerender) toast('Rien de nouveau à enregistrer'); return; }
-    saveSuivi(sid, patch, rerender);
+    const cv = con ? (con.value.trim() || null) : (cur.contact || null);
+    const cChanged = (cur.contact || null) !== cv;
+    const tChanged = (cur.commentaire || null) !== patch.commentaire || (tar && (cur.tarif_constate || null) !== patch.tarif_constate);
+    if (!cChanged && !tChanged) { if (rerender) toast('Rien de nouveau à enregistrer'); return false; }
+    if (cChanged) saveContact(sid, cv, rerender && !tChanged);
+    if (tChanged) saveSuivi(sid, patch, rerender);
+    return true;
   };
-  $('f-save').onclick = () => { document.activeElement && document.activeElement.blur(); saveTexts(true); toast('Enregistré'); };
+  $('f-save').onclick = () => { document.activeElement && document.activeElement.blur(); if (saveTexts(true)) toast('Enregistré'); };
   com.onblur = () => saveTexts(false);
   if (tar) tar.onblur = () => saveTexts(false);
+  if (con) con.onblur = () => saveTexts(false);
+  $('f-reply').onclick = () => { saveTexts(false); openReply(sid); };
 }
 
 function openPension(id, keep) {
@@ -302,12 +328,14 @@ function openPension(id, keep) {
     p.box_paddock === 'oui' ? '<span class="tag ok">Box + paddock confirmé</span>' : '<span class="tag warn">Box + paddock à confirmer</span>'
   ].concat(p.types.map(t => '<span class="tag">' + esc(t) + '</span>')).join('');
   const look = 'https://www.google.com/search?q=' + encodeURIComponent(p.nom + ' ' + p.commune + ' téléphone');
+  const ctel = firstPhone(s.contact);
   const html =
     '<div class="tags">' + tags + '</div>' +
     '<div class="sec"><h3>Fiche</h3><dl class="kv">' +
     '<dt>Adresse</dt><dd>' + esc(p.adresse) + '</dd>' +
-    '<dt>Téléphone</dt><dd>' + (p.tel ? '<a href="tel:' + esc(tel) + '">' + esc(p.tel) + '</a>' : '<span class="unk">Non trouvé</span> · <a href="' + esc(look) + '" target="_blank" rel="noopener">le chercher</a>') + '</dd>' +
-    (p.email ? '<dt>E-mail</dt><dd>' + esc(p.email) + '</dd>' : '') +
+    '<dt>Téléphone</dt><dd>' + (p.tel ? '<a href="tel:' + esc(tel) + '">' + esc(p.tel) + '</a> · <button class="lnk" data-copy="' + esc(p.tel) + '">copier</button>' : '<span class="unk">Non trouvé</span> · <a href="' + esc(look) + '" target="_blank" rel="noopener">le chercher</a>') + '</dd>' +
+    (p.email ? '<dt>E-mail</dt><dd><a href="mailto:' + esc(p.email) + '">' + esc(p.email) + '</a> · <button class="lnk" data-copy="' + esc(p.email) + '">copier</button></dd>' : '') +
+    (s.contact ? '<dt>Contacts trouvés</dt><dd>' + esc(s.contact) + ' · <button class="lnk" data-copy="' + esc(s.contact) + '">copier</button></dd>' : '') +
     '<dt>Site</dt><dd>' + (site ? '<a href="' + esc(site) + '" target="_blank" rel="noopener">' + esc(site.replace(/^https?:\/\//, '').replace(/\/$/, '')) + '</a>' : '<span class="unk">Non trouvé</span>') + '</dd>' +
     '<dt>Tarifs publiés</dt><dd>' + (p.tarifs ? p.tarifs.split(' · ').map(esc).join('<br>') + (p.tarifs_source === 'annuaire' ? '<br><span class="small">Déclarés par la pension sur un annuaire, parfois il y a plusieurs années : à reconfirmer.</span>' : '') : '<span class="unk">Non publiés</span>') + '</dd>' +
     (s.tarif_constate ? '<dt>Tarif annoncé</dt><dd>' + esc(s.tarif_constate) + '</dd>' : '') +
@@ -320,7 +348,7 @@ function openPension(id, keep) {
     (p.infos ? '<div class="sec"><h3>Ce qu’on sait</h3><p style="margin:0">' + esc(p.infos) + '</p></div>' : '') +
     '<div class="actions">' +
     '<button class="btn hay" id="a-route">Itinéraire</button>' +
-    (p.tel ? '<a class="btn" href="tel:' + esc(tel) + '">Appeler</a>' : '<a class="btn" href="' + esc(look) + '" target="_blank" rel="noopener">Chercher le numéro</a>') +
+    (p.tel ? '<a class="btn" href="tel:' + esc(tel) + '">Appeler</a>' : ctel ? '<a class="btn" href="tel:' + esc(ctel.replace(/[^\d+]/g, '')) + '">Appeler</a>' : '<a class="btn" href="' + esc(look) + '" target="_blank" rel="noopener">Chercher le numéro</a>') +
     '<button class="btn" id="a-move">Déplacer le point</button>' +
     (pos.prec === 'corrigee' ? '<button class="btn" id="a-reset">Position d’origine</button>' : '') +
     '</div>' +
@@ -330,7 +358,7 @@ function openPension(id, keep) {
     p.sources.map(x => { const u = safeUrl(x.u); return '<li>' + (u ? '<a href="' + esc(u) + '" target="_blank" rel="noopener">' + esc(x.t) + '</a>' : esc(x.t)) + '</li>'; }).join('') +
     '</ul><p class="small">Fiche vérifiée en ' + esc(fmtMonth(p.verifie)) + '. Ce qui n’est pas publié est marqué « non renseigné » : à demander par téléphone.</p></div>';
   openSheet(p.nom, p.commune + ' · ' + p.zone, html, { kind: 'p', id });
-  bindNoteBox(id); bindPhotos(id);
+  bindNoteBox(id); bindPhotos(id); bindCopy();
   $('a-move').onclick = () => startMode({ kind: 'move', target: 'p', id }, 'Touchez la nouvelle position de « ' + p.nom + ' »');
   $('a-route').onclick = () => openRoute({ nom: p.nom, lat: pos.lat, lng: pos.lng, back: { kind: 'p', id } });
   fillTravelLine({ lat: pos.lat, lng: pos.lng });
@@ -500,7 +528,7 @@ function openData() {
 
 /* ---------- enregistrement ---------- */
 function enqueue(op) {
-  if (op.op === 'suivi') S.queue = S.queue.filter(o => !(o.op === 'suivi' && o.row.pension_id === op.row.pension_id));
+  if (op.op === 'suivi' || op.op === 'contact') S.queue = S.queue.filter(o => !(o.op === op.op && o.row.pension_id === op.row.pension_id));
   if (op.op === 'repere' || op.op === 'delRepere') S.queue = S.queue.filter(o => !((o.op === 'repere' && o.row.id === (op.row ? op.row.id : op.id)) || (o.op === 'delRepere' && o.id === (op.row ? op.row.id : op.id))));
   if (!REMOTE) return;
   S.queue.push(op); store.set('queue', S.queue); updateStatus(); flush();
@@ -512,6 +540,55 @@ function saveSuivi(sid, patch, rerender) {
   renderMarkers();
   if (rerender) refreshSheetForce(); else { const st = $('saveState'); if (st) st.textContent = saveStateText(sid); }
 }
+function saveContact(sid, v, rerender) {
+  const at = new Date().toISOString();
+  S.suivi[sid] = Object.assign({}, S.suivi[sid] || {}, { pension_id: sid, contact: v, updated_at: at });
+  store.set('suivi', S.suivi);
+  if (!REMOTE) { if (rerender) refreshSheetForce(); return; }
+  enqueue({ op: 'contact', row: { pension_id: sid, contact: v, updated_at: at } });
+  if (rerender) refreshSheetForce(); else { const st = $('contactState'); if (st) st.textContent = contactStateText(sid); }
+}
+const CANAUX = ['SMS', 'Email', 'Facebook', 'Instagram', 'WhatsApp', 'Appel', 'Autre'];
+function openReply(sid) {
+  const p = S.byId[sid], r = !p && sid.startsWith('r:') ? S.reperes.find(x => 'r:' + x.id === sid) : null;
+  const nom = p ? p.nom + ' (' + p.commune + ')' : r ? r.nom : '';
+  let canal = store.get('lastCanal', 'SMS');
+  modal('<h2>Réponse reçue</h2><p class="small" style="margin-top:-6px">' + esc(nom) + '</p>' +
+    '<div class="field"><span class="flabel">Reçue par</span><div class="chips" id="rp-canal">' +
+    CANAUX.map(c => '<button class="chip' + (c === canal ? ' on' : '') + '" data-c="' + c + '">' + c + '</button>').join('') + '</div></div>' +
+    '<div class="field"><label for="rp-txt">Texte de la réponse</label><textarea id="rp-txt" rows="6" placeholder="Colle ici la réponse (appui long > Coller), ou touche le bouton « Coller »"></textarea></div>' +
+    '<div class="actions"><button class="btn" id="rp-paste">Coller</button><button class="btn pri" id="rp-ok">Ajouter au commentaire</button><button class="btn" data-close>Annuler</button></div>' +
+    '<p class="small">La réponse est ajoutée, datée, à la fin du commentaire. Une fiche « À contacter » passe en « Contactée ».</p>', (root, close) => {
+    const ta = root.querySelector('#rp-txt');
+    root.querySelectorAll('[data-c]').forEach(b => b.onclick = () => { canal = b.dataset.c; root.querySelectorAll('[data-c]').forEach(x => x.classList.toggle('on', x === b)); });
+    root.querySelector('#rp-paste').onclick = async () => {
+      try { const t = (await navigator.clipboard.readText() || '').trim(); if (t) ta.value = ta.value ? ta.value.trim() + '\n' + t : t; else toast('Le presse-papiers est vide'); }
+      catch (e) { ta.focus(); toast('Fais un appui long dans la zone de texte, puis « Coller »'); }
+    };
+    root.querySelector('#rp-ok').onclick = () => {
+      const txt = ta.value.trim(); if (!txt) { toast('Rien à ajouter'); return; }
+      store.set('lastCanal', canal);
+      const cur = S.suivi[sid] || {};
+      const d = new Date().toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit', year: '2-digit' });
+      const patch = { commentaire: (cur.commentaire ? cur.commentaire.trim() + '\n\n' : '') + '— ' + d + ' · ' + canal + ' : ' + txt };
+      const passe = !cur.statut || cur.statut === 'À contacter';
+      if (passe) patch.statut = 'Contactée';
+      close(); saveSuivi(sid, patch, true);
+      toast(passe ? 'Réponse ajoutée, fiche passée en « Contactée »' : 'Réponse ajoutée au commentaire');
+    };
+    setTimeout(() => ta.focus(), 60);
+  });
+}
+async function copyText(t) {
+  try { await navigator.clipboard.writeText(t); toast('Copié : ' + t); }
+  catch (e) {
+    const ta = document.createElement('textarea'); ta.value = t; ta.setAttribute('readonly', ''); ta.style.cssText = 'position:fixed;top:0;opacity:0';
+    document.body.appendChild(ta); ta.select();
+    try { document.execCommand('copy'); toast('Copié : ' + t); } catch (e2) { toast('Copie impossible'); }
+    ta.remove();
+  }
+}
+function bindCopy() { $('sheetBody').querySelectorAll('[data-copy]').forEach(b => b.onclick = () => copyText(b.dataset.copy)); }
 function refreshSheetForce() { const a = document.activeElement; if (a && a.blur) a.blur(); refreshSheet(); }
 function saveRepere(row) {
   const i = S.reperes.findIndex(r => r.id === row.id);
@@ -538,6 +615,7 @@ async function rest(path, o) {
   if (!r.ok) { let t = ''; try { t = await r.text(); } catch (e) { /* rien */ } throw new Error('Supabase ' + r.status + ' ' + t.slice(0, 160)); }
   const t = await r.text(); return t ? JSON.parse(t) : null;
 }
+function keepContactLocal(row) { S.contactsLocal[row.pension_id] = row.contact; store.set('contactsLocal', S.contactsLocal); }
 async function flush() {
   if (!REMOTE || flushing || !navigator.onLine && navigator.onLine !== undefined) return;
   flushing = true;
@@ -546,6 +624,13 @@ async function flush() {
       const o = S.queue[0];
       if (o.op === 'suivi') await rest('/suivi?on_conflict=pension_id', { method: 'POST', body: [o.row], prefer: 'resolution=merge-duplicates,return=minimal' });
       else if (o.op === 'repere') await rest('/reperes?on_conflict=id', { method: 'POST', body: [o.row], prefer: 'resolution=merge-duplicates,return=minimal' });
+      else if (o.op === 'contact') {
+        if (S.contactCol === false) keepContactLocal(o.row);
+        else {
+          try { await rest('/suivi?on_conflict=pension_id', { method: 'POST', body: [o.row], prefer: 'resolution=merge-duplicates,return=minimal' }); S.contactCol = true; }
+          catch (e) { if (/\b40[04]\b/.test(e.message) && /contact/i.test(e.message)) { S.contactCol = false; keepContactLocal(o.row); } else throw e; }
+        }
+      }
       else if (o.op === 'delRepere') {
         await rest('/reperes?id=eq.' + encodeURIComponent(o.id), { method: 'DELETE', prefer: 'return=minimal' });
         await rest('/suivi?pension_id=eq.' + encodeURIComponent('r:' + o.id), { method: 'DELETE', prefer: 'return=minimal' });
@@ -554,7 +639,12 @@ async function flush() {
     }
     S.syncErr = null;
   } catch (e) { S.syncErr = e.message; }
-  finally { flushing = false; updateStatus(); const st = $('saveState'); if (st && S.current && S.current.kind === 'p') st.textContent = saveStateText(S.current.id); }
+  finally {
+    flushing = false; updateStatus();
+    const v = S.current, sid = v && (v.kind === 'p' ? v.id : v.kind === 'r' ? 'r:' + v.id : null);
+    const st = $('saveState'); if (st && v && v.kind === 'p') st.textContent = saveStateText(v.id);
+    const cs = $('contactState'); if (cs && sid) cs.textContent = contactStateText(sid);
+  }
 }
 async function pull() {
   if (!REMOTE) return;
@@ -563,6 +653,13 @@ async function pull() {
   try {
     const [su, re] = await Promise.all([rest('/suivi?select=*'), rest('/reperes?select=*&order=created_at.asc')]);
     const m = {}; (su || []).forEach(r => { m[r.pension_id] = r; });
+    if ((su || []).length) S.contactCol = su.some(r => Object.prototype.hasOwnProperty.call(r, 'contact'));
+    const loc = Object.entries(S.contactsLocal);
+    if (S.contactCol === true && loc.length) {
+      // la colonne existe désormais : on partage ce qui était resté sur ce téléphone
+      loc.forEach(([sid, v]) => { m[sid] = Object.assign(m[sid] || { pension_id: sid }, { contact: v }); S.queue.push({ op: 'contact', row: { pension_id: sid, contact: v, updated_at: new Date().toISOString() } }); });
+      S.contactsLocal = {}; store.set('contactsLocal', {}); store.set('queue', S.queue); setTimeout(flush, 0);
+    } else loc.forEach(([sid, v]) => { m[sid] = Object.assign(m[sid] || { pension_id: sid }, { contact: v }); });
     S.suivi = m; S.reperes = re || [];
     store.set('suivi', S.suivi); store.set('reperes', S.reperes);
     S.lastSync = new Date().toISOString(); store.set('lastSync', S.lastSync); S.syncErr = null;
@@ -898,10 +995,44 @@ async function addrSearch(q, signal) {
   return out.slice(0, 6);
 }
 function localSearch(q) {
-  const n = norm(q), out = [];
-  S.pensions.forEach(p => { if (norm(p.nom).includes(n) || norm(p.commune).includes(n)) out.push({ t: 'p', id: p.id, nom: p.nom, sub: p.commune + ' · ' + p.zone }); });
-  S.reperes.forEach(r => { if (norm(r.nom).includes(n)) out.push({ t: 'r', id: r.id, nom: r.nom, sub: (RTYPES[r.type] || RTYPES.autre).label }); });
-  return out.slice(0, 5);
+  const out = [], seen = new Set();
+  const push = (t, id, nom, sub) => { if (!seen.has(t + id)) { seen.add(t + id); out.push({ t, id, nom, sub }); } };
+  const sOf = (sid) => S.suivi[sid] || {};
+  const rlab = (r) => (RTYPES[r.type] || RTYPES.autre).label;
+  if (isTelQuery(q)) {
+    const qd = telQuery(q);
+    S.pensions.forEach(p => {
+      const s = sOf(p.id);
+      if (p.tel && digitsOf(p.tel).includes(qd)) push('p', p.id, p.nom, '☎ ' + p.tel + ' · ' + p.commune);
+      else if (s.contact && digitsOf(s.contact).includes(qd)) push('p', p.id, p.nom, '☎ contact trouvé · ' + p.commune);
+      else if (s.commentaire && digitsOf(s.commentaire).includes(qd)) push('p', p.id, p.nom, 'numéro cité dans le commentaire · ' + p.commune);
+    });
+    S.reperes.forEach(r => { const s = sOf('r:' + r.id); if (digitsOf([s.contact, s.commentaire, r.description].join(' ')).includes(qd)) push('r', r.id, r.nom, '☎ ' + rlab(r)); });
+    return out.slice(0, 8);
+  }
+  if (q.includes('@')) {
+    const ql = q.toLowerCase();
+    S.pensions.forEach(p => {
+      const s = sOf(p.id);
+      if (p.email && p.email.toLowerCase().includes(ql)) push('p', p.id, p.nom, '✉ ' + p.email + ' · ' + p.commune);
+      else if (s.contact && s.contact.toLowerCase().includes(ql)) push('p', p.id, p.nom, '✉ contact trouvé · ' + p.commune);
+      else if (s.commentaire && s.commentaire.toLowerCase().includes(ql)) push('p', p.id, p.nom, 'email cité dans le commentaire · ' + p.commune);
+    });
+    S.reperes.forEach(r => { const s = sOf('r:' + r.id); if ([s.contact, s.commentaire, r.description].join(' ').toLowerCase().includes(ql)) push('r', r.id, r.nom, '✉ ' + rlab(r)); });
+    return out.slice(0, 8);
+  }
+  const toks = norm(q).split(/[\s,;]+/).filter(Boolean);
+  const has = (txt) => { const n = norm(txt); return toks.every(t => n.includes(t)); };
+  S.pensions.forEach(p => { if (has(p.nom + ' ' + p.commune)) push('p', p.id, p.nom, p.commune + ' · ' + p.zone); });
+  S.reperes.forEach(r => { if (has(r.nom)) push('r', r.id, r.nom, rlab(r)); });
+  if (q.length >= 3) {
+    S.pensions.forEach(p => {
+      const s = sOf(p.id);
+      if (s.contact && has(s.contact)) push('p', p.id, p.nom, 'dans les contacts trouvés · ' + p.commune);
+      else if (s.commentaire && has(s.commentaire)) push('p', p.id, p.nom, 'dans le commentaire · ' + p.commune);
+    });
+  }
+  return out.slice(0, 8);
 }
 function closeSugg() { $('sugg').classList.remove('on'); $('sugg').innerHTML = ''; }
 function renderSugg(local, addr, msg) {
@@ -919,6 +1050,14 @@ function runSearch() {
   clearTimeout(sTimer); if (sAbort) sAbort.abort();
   if (q.length < 2) { closeSugg(); return; }
   const local = localSearch(q);
+  if (isTelQuery(q) || q.includes('@')) {
+    const tel = isTelQuery(q);
+    renderSugg(local, [], local.length ? '' : tel
+      ? (telQuery(q).length < 6 ? 'Continue à taper le numéro…' : 'Aucune fiche avec ce numéro. S’il vient de « Chercher le numéro », note-le dans « Contacts trouvés » sur la fiche : la prochaine fois, la recherche le trouvera.')
+      : 'Aucune fiche avec cet email. Tu peux le noter dans « Contacts trouvés » sur la bonne fiche.');
+    return;
+  }
+  if (/^[\d\s.+()\/-]+$/.test(q)) { renderSugg(local, [], local.length ? '' : 'Continue à taper le numéro…'); return; }
   if (q.length < 3) { renderSugg(local, [], local.length ? '' : 'Continue à taper…'); return; }
   renderSugg(local, [], 'Recherche des adresses…');
   sTimer = setTimeout(async () => {
