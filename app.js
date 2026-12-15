@@ -12,7 +12,8 @@ const REGIONS = {
   '43': 'Auvergne-Rhône-Alpes', '15': 'Auvergne-Rhône-Alpes',
   '19': 'Nouvelle-Aquitaine', '23': 'Nouvelle-Aquitaine',
   '12': 'Occitanie', '48': 'Occitanie',
-  '58': 'Bourgogne-Franche-Comté', '36': 'Centre-Val de Loire', '52': 'Grand Est'
+  '58': 'Bourgogne-Franche-Comté', '36': 'Centre-Val de Loire', '52': 'Grand Est',
+  '25': 'Bourgogne-Franche-Comté', '39': 'Bourgogne-Franche-Comté', '90': 'Bourgogne-Franche-Comté'
 };
 const STATUTS = ['À contacter', 'Contactée', 'Visitée', 'Retenue', 'Écartée'];
 const ICON = {
@@ -461,6 +462,9 @@ function openFilters() {
   const regions = [...new Set(depFeatures().map(x => REGIONS[x.properties.code]).filter(Boolean))].sort();
   const deps = depFeatures().filter(x => !f.region || REGIONS[x.properties.code] === f.region).sort((a, b) => a.properties.code.localeCompare(b.properties.code));
   const zones = [...new Set(S.pensions.map(p => p.zone))];
+  // zones frontalières de la Suisse romande : celles des pensions ajoutées pour la frontière, plus le Chablais
+  const fz = [...new Set(S.pensions.filter(p => p.dist_suisse_km != null).map(p => p.zone).concat(zones.includes('Chablais') ? ['Chablais'] : []))];
+  const fzOn = fz.length && fz.every(z => f.zones.includes(z)) && f.zones.length === fz.length;
   const sw = (k, label) => '<label class="switch">' + label + '<input type="checkbox" data-sw="' + k + '"' + (f[k] ? ' checked' : '') + '></label>';
   const html =
     '<div class="field" style="margin-top:0"><label for="ff-region">Région</label><select id="ff-region"><option value="">Toutes les régions</option>' +
@@ -468,6 +472,7 @@ function openFilters() {
     '<div class="field"><label for="ff-dept">Département</label><select id="ff-dept"><option value="">Tous les départements</option>' +
     deps.map(d => '<option value="' + esc(d.properties.code) + '"' + (f.dept === d.properties.code ? ' selected' : '') + '>' + esc(d.properties.code + ' · ' + d.properties.nom) + '</option>').join('') + '</select></div>' +
     '<div class="field"><span class="flabel">Zones de recherche</span><div class="chips">' +
+    (fz.length ? '<button class="chip' + (fzOn ? ' on' : '') + '" id="ff-fz">Toutes les zones frontalières (Suisse)</button>' : '') +
     zones.map(z => '<button class="chip' + (f.zones.includes(z) ? ' on' : '') + '" data-z="' + esc(z) + '">' + esc(z) + '</button>').join('') + '</div></div>' +
     '<div class="field"><span class="flabel">Note minimale d’Élodie</span><div class="seg" id="ff-note">' +
     [0, 1, 2, 3, 4, 5].map(n => '<button data-n="' + n + '" class="' + (f.noteMin === n ? 'on' : '') + '">' + (n ? n + '+' : 'Toutes') + '</button>').join('') + '</div></div>' +
@@ -486,6 +491,7 @@ function openFilters() {
   $('sheetBody').querySelectorAll('[data-z]').forEach(b => b.onclick = () => {
     const z = b.dataset.z; f.zones = f.zones.includes(z) ? f.zones.filter(x => x !== z) : f.zones.concat(z); apply(true);
   });
+  const fzb = $('ff-fz'); if (fzb) fzb.onclick = () => { f.zones = fzOn ? [] : fz.slice(); apply(true); };
   $('ff-note').querySelectorAll('[data-n]').forEach(b => b.onclick = () => { f.noteMin = +b.dataset.n; apply(); });
   $('sheetBody').querySelectorAll('[data-sw]').forEach(c => c.onchange = () => { f[c.dataset.sw] = c.checked; apply(); });
   $('ff-see').onclick = () => { closeSheet(); zoomToFilter(); };

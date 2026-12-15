@@ -73,7 +73,9 @@ Sans réseau, les modifications restent sur le téléphone et partent dès que l
 
 ## D'où viennent les pensions
 
-`data/pensions.json` contient 277 pensions réparties sur toutes les zones ciblées (vérifiées le 2 décembre 2026). Sources :
+**Zones frontalières de la Suisse romande** (ajoutées le 15 décembre 2026) : Genevois et vallée de l'Arve, Annecy et Mont-Blanc, Chablais, Pays de Gex, Haut-Jura et lacs, Doubs le long de la frontière, Territoire de Belfort. Règle retenue : la commune est à 30 km au plus de la frontière suisse à vol d'oiseau ; la distance est indiquée sur chaque fiche. Dans les filtres, « Toutes les zones frontalières (Suisse) » les sélectionne d'un coup.
+
+`data/pensions.json` contient 346 pensions réparties sur toutes les zones ciblées (vérifiées le 2 décembre 2026, zones frontalières ajoutées le 15 décembre 2026). Sources :
 
 - l'annuaire pension-chevaux.com (formules et tarifs déclarés par les pensions elles-mêmes, parfois depuis plusieurs années) ;
 - PagesJaunes, catégorie « pensions pour chevaux », département par département ;
