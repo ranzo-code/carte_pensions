@@ -63,6 +63,14 @@ Sans réseau, les modifications restent sur le téléphone et partent dès que l
 - Le point de départ choisi est mémorisé sur le téléphone : chaque fiche de pension affiche alors le temps de trajet depuis ce point.
 - Les durées sont calculées par l'IGN sans tenir compte des bouchons. « Ouvrir dans Google Maps » lance la navigation GPS.
 
+## Entreprises du dossier emploi et zones de trajet
+
+- Les 5 premières entreprises du dossier emploi (secteur Chanoz-Châtenay) sont sur la carte avec un pictogramme d'usine et leur rang. Elles viennent du fichier `data/entreprises.json`, séparé des pensions : ce fichier ne touche ni aux notes, ni aux repères, ni aux photos.
+- Toucher une usine ouvre sa fiche et colore la zone d'où l'on rejoint l'usine en 45 minutes de voiture (30 ou 60 minutes au choix). La fiche liste les pensions et les repères situés dans la zone. La pastille en haut de la carte garde la zone affichée ; la croix la masque.
+- « Comparer les 5 zones » superpose les zones des cinq usines : plus la couleur est foncée, plus on est à portée de plusieurs usines. Les pensions sont classées par nombre d'usines à portée.
+- « Départ des trajets » sur une fiche d'usine : chaque fiche de pension affiche ensuite le temps de route depuis cette usine.
+- Les zones sont calculées par l'IGN (Géoplateforme) avec un trafic fluide, sans les bouchons. Les salaires, recrutements et communes conseillées viennent du dossier et n'ont pas été revérifiés ; les adresses et standards ont été contrôlés (voir « Vérification » sur chaque fiche).
+
 ## Photos : à savoir
 
 - Chaque photo est réduite sur le téléphone avant l'envoi (environ 1 600 pixels, quelques centaines de Ko), avec une vignette légère pour les fiches. L'offre gratuite de Supabase (1 Go de fichiers, 5 Go consultés par mois) suffit ainsi pour plusieurs milliers de photos.

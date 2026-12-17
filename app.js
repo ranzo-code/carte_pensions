@@ -23,6 +23,7 @@ const ICON = {
   pension: '<path d="M6 4v8a6 6 0 0 0 12 0V4h-3v8a3 3 0 0 1-6 0V4z"/>',
   autre: '<circle cx="12" cy="12" r="6"/>'
 };
+const ENT_ICON = '<path d="M2 21V10l5 3v-3l5 3v-3l5 3V3h3v18z"/>'; // usine (entreprises du dossier emploi)
 const RTYPES = {
   logement: { label: 'Logement', color: '#2f6db5' },
   travail: { label: 'Travail', color: '#7a4bb3' },
@@ -52,7 +53,7 @@ const store = {
   set(k, v) { try { localStorage.setItem('carte.' + k, JSON.stringify(v)); } catch (e) { /* stockage indisponible */ } }
 };
 const STAR = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2.8l2.8 5.9 6.4.8-4.7 4.4 1.2 6.4L12 17.2l-5.7 3.1 1.2-6.4L2.8 9.5l6.4-.8z"/></svg>';
-const DEF_FILTERS = { region: '', dept: '', zones: [], noteMin: 0, keepUnrated: false, confirmed: false, box: false, anes: false, foin: false, statut: '', showReperes: true, q: '' };
+const DEF_FILTERS = { region: '', dept: '', zones: [], noteMin: 0, keepUnrated: false, confirmed: false, box: false, anes: false, foin: false, statut: '', showReperes: true, showEnt: true, q: '' };
 
 /* ---------- état ---------- */
 const S = {
@@ -64,7 +65,8 @@ const S = {
   queue: store.get('queue', []),
   geo: store.get('geo', {}),
   filters: Object.assign({}, DEF_FILTERS, store.get('filters', {})),
-  sel: null, mode: null, lastSync: store.get('lastSync', null), syncErr: null, geoMsg: '', current: null
+  sel: null, mode: null, lastSync: store.get('lastSync', null), syncErr: null, geoMsg: '', current: null,
+  ent: [], entById: {}, entMeta: null, zone: null
 };
 
 /* ---------- carte ---------- */
@@ -98,6 +100,8 @@ const cluster = L.markerClusterGroup({
   iconCreateFunction: c => L.divIcon({ html: '<div>' + c.getChildCount() + '</div>', className: 'marker-cluster', iconSize: [40, 40] })
 }).addTo(map);
 const repLayer = L.layerGroup().addTo(map);
+const zoneLayer = L.layerGroup().addTo(map); // zones de trajet autour des entreprises (sous les marqueurs)
+const entLayer = L.layerGroup().addTo(map);  // entreprises du dossier emploi
 let meMarker = null;
 
 map.on('zoomend moveend', () => {
@@ -215,6 +219,7 @@ function renderMarkers() {
     m.on('click', () => { if (S.mode) { map.fire('click', { latlng: m.getLatLng() }); return; } openRepere(r.id); });
     repLayer.addLayer(m);
   });
+  renderEnt();
   $('count').textContent = shown.length;
   return { shown, reps };
 }
@@ -242,6 +247,8 @@ function refreshSheet() {
   else if (v.kind === 'r') { if (S.reperes.some(r => r.id === v.id)) openRepere(v.id, true); else closeSheet(); }
   else if (v.kind === 'list') openList(true);
   else if (v.kind === 'data') openData();
+  else if (v.kind === 'e') openEntreprise(v.id, true);
+  else if (v.kind === 'zones') openZones(true);
   if (S.current) $('sheetBody').scrollTop = y;
 }
 function focusOn(lat, lng, zoom) {
@@ -480,7 +487,8 @@ function openFilters() {
     '<div class="field"><label for="ff-statut">Où on en est</label><select id="ff-statut"><option value="">Tous</option>' +
     STATUTS.map(x => '<option' + (f.statut === x ? ' selected' : '') + '>' + x + '</option>').join('') + '</select></div>' +
     '<div class="sec">' + sw('confirmed', 'Pension confirmée seulement') + sw('box', 'Box + paddock confirmé') +
-    sw('anes', 'Accepte les ânes') + sw('foin', 'Fait son foin sur place') + sw('showReperes', 'Afficher vos repères') + '</div>' +
+    sw('anes', 'Accepte les ânes') + sw('foin', 'Fait son foin sur place') + sw('showReperes', 'Afficher vos repères') +
+    (S.ent.length ? sw('showEnt', 'Afficher les entreprises (dossier emploi)') : '') + '</div>' +
     '<p class="small">' + S.pensions.filter(passes).length + ' pensions sur ' + S.pensions.length + ' correspondent.</p>' +
     '<div class="actions"><button class="btn pri" id="ff-see">Voir sur la carte</button><button class="btn" id="ff-list">Voir la liste</button><button class="btn" id="ff-reset">Tout réinitialiser</button></div>';
   openSheet('Filtres', '', html, { kind: 'filters' });
@@ -524,7 +532,8 @@ function openData() {
     '<div class="sec"><h3>Données</h3><p style="margin:0">' + esc(S.meta.lot || '') + ' : ' + S.pensions.length + ' pensions, recherche du ' + esc(fmtDate(S.meta.maj)) +
     '. ' + Object.values(S.suivi).filter(s => s.note).length + ' notée(s), ' + S.reperes.length + ' repère(s), ' + S.photos.length + ' photo(s).</p></div>' +
     '<div class="sec"><h3>Légende</h3><ul class="list">' + legend.map(([c, t, l]) => '<li style="display:flex;gap:12px;align-items:center;padding:6px 0"><span class="pm ' + c + '" style="flex:none">' + t + '</span>' + l + '</li>').join('') +
-    Object.values(RTYPES).map(t => '<li style="display:flex;gap:12px;align-items:center;padding:6px 0"><span class="rm" style="background:' + t.color + ';width:26px;height:26px;flex:none;margin:2px"></span>' + esc(t.label) + '</li>').join('') + '</ul>' +
+    Object.values(RTYPES).map(t => '<li style="display:flex;gap:12px;align-items:center;padding:6px 0"><span class="rm" style="background:' + t.color + ';width:26px;height:26px;flex:none;margin:2px"></span>' + esc(t.label) + '</li>').join('') +
+    (S.ent.length ? '<li style="display:flex;gap:12px;align-items:center;padding:6px 0"><span class="em" style="background:' + S.ent[0].color + ';width:30px;height:30px;flex:none"><svg viewBox="0 0 24 24" fill="#fff">' + ENT_ICON + '</svg></span>Entreprise du dossier emploi (le chiffre est son rang). La toucher affiche la zone accessible en voiture (45 min au départ).</li>' : '') + '</ul>' +
     '<p class="small">Appui long sur la carte : ajouter un repère à cet endroit. Le bouton en haut à droite de la carte change le fond (carte simple, plan IGN, photo aérienne, relief).</p></div>';
   openSheet('Données et sauvegarde', '', html, { kind: 'data' });
   const sy = $('d-sync'); if (sy) sy.onclick = async () => { sy.disabled = true; await pull(); toast(S.syncErr ? 'Synchronisation impossible' : 'Synchronisé'); openData(); };
@@ -1014,6 +1023,10 @@ function localSearch(q) {
       else if (s.commentaire && digitsOf(s.commentaire).includes(qd)) push('p', p.id, p.nom, 'numéro cité dans le commentaire · ' + p.commune);
     });
     S.reperes.forEach(r => { const s = sOf('r:' + r.id); if (digitsOf([s.contact, s.commentaire, r.description].join(' ')).includes(qd)) push('r', r.id, r.nom, '☎ ' + rlab(r)); });
+    S.ent.forEach(e => {
+      if (e.tel && digitsOf(e.tel).includes(qd)) push('e', e.id, e.nom, '☎ ' + e.tel + ' · entreprise du dossier');
+      else (e.interim || []).forEach(a => { if (a.tel && digitsOf(a.tel).includes(qd)) push('e', e.id, e.nom, '☎ ' + a.nom + ' (intérim)'); });
+    });
     return out.slice(0, 8);
   }
   if (q.includes('@')) {
@@ -1031,6 +1044,7 @@ function localSearch(q) {
   const has = (txt) => { const n = norm(txt); return toks.every(t => n.includes(t)); };
   S.pensions.forEach(p => { if (has(p.nom + ' ' + p.commune)) push('p', p.id, p.nom, p.commune + ' · ' + p.zone); });
   S.reperes.forEach(r => { if (has(r.nom)) push('r', r.id, r.nom, rlab(r)); });
+  S.ent.forEach(e => { if (has([e.nom, e.alias, e.commune].join(' '))) push('e', e.id, e.nom, 'Entreprise n°' + e.rang + ' du dossier · ' + e.commune); });
   if (q.length >= 3) {
     S.pensions.forEach(p => {
       const s = sOf(p.id);
@@ -1082,6 +1096,7 @@ function pickSugg(x) {
   closeSugg(); $('q').blur();
   if (x.t === 'p') { clearPlace(); openPension(x.id); return; }
   if (x.t === 'r') { clearPlace(); openRepere(x.id); return; }
+  if (x.t === 'e') { clearPlace(); openEntreprise(x.id); return; }
   showPlace(x);
 }
 function showPlace(pl) {
@@ -1161,7 +1176,7 @@ function clearRoute(forget) {
 function forgetTrips() {
   clearRoute(true);
   const v = S.current;
-  if (v && (v.kind === 'p' || v.kind === 'r')) refreshSheetForce();
+  if (v && (v.kind === 'p' || v.kind === 'r' || v.kind === 'e')) refreshSheetForce();
   toast('Trajet effacé');
 }
 $('routeChipClose').onclick = forgetTrips;
@@ -1252,7 +1267,7 @@ function openRoute(dest) {
     $('rt-res').textContent = 'Trajet effacé. Les fiches n’affichent plus de temps de trajet. Choisis un départ pour en recalculer un.';
   };
   const bk = $('rt-back');
-  if (bk) bk.onclick = () => { const v = dest.back; if (v.kind === 'p') openPension(v.id, true); else if (v.kind === 'r') openRepere(v.id, true); else if (S.place) openPlace(S.place); else closeSheet(); };
+  if (bk) bk.onclick = () => { const v = dest.back; if (v.kind === 'p') openPension(v.id, true); else if (v.kind === 'r') openRepere(v.id, true); else if (v.kind === 'e') openEntreprise(v.id, true); else if (S.place) openPlace(S.place); else closeSheet(); };
   if (st && st.src === 'gps') choose(body.querySelector('#rt-start [data-s="gps"]'));
   else if (st) run(st);
 }
@@ -1272,6 +1287,298 @@ async function fillTravelLine(dest) {
     e2.innerHTML = fmtMin(res.min) + ' · ' + fmtKm(res.km) + ' ' + PROFILES[prof].txt + '<br><span class="small">depuis « ' + esc(st.nom) + ' » · <button class="lnk" id="rt-forget">ne plus afficher</button></span>';
     const fb = $('rt-forget'); if (fb) fb.onclick = forgetTrips;
   } catch (e) { const e2 = $('rt-line'); if (e2) e2.innerHTML = '<span class="unk">Non calculé (connexion ?)</span>'; }
+}
+
+/* ---------- entreprises du dossier emploi et zones de trajet ---------- */
+// Données statiques (data/entreprises.json). Rien n'est écrit dans Supabase : notes, repères, photos et contacts ne sont pas touchés.
+const ZMINS = [30, 45, 60];
+const zoneMin = () => { const m = store.get('zoneMin', 45); return ZMINS.includes(m) ? m : 45; };
+const ZMEM = {};
+let ZGEN = 0; // comme pour les trajets : un calcul arrivé trop tard est ignoré
+const eurosFR = n => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, '\u202f');
+const netOf = b => Math.round(b * 0.79 / 10) * 10; // cotisations salariales d'un non-cadre ≈ 21 % du brut (2026), avant mutuelle et impôt
+
+function eIcon(e) {
+  const sel = S.sel && S.sel.kind === 'e' && S.sel.id === e.id;
+  return L.divIcon({ className: '', iconSize: [38, 38], iconAnchor: [19, 19],
+    html: '<div class="em' + (sel ? ' sel' : '') + '" style="background:' + esc(e.color) + '"><svg viewBox="0 0 24 24" fill="#fff">' + ENT_ICON + '</svg><b>' + esc(e.rang) + '</b></div>' });
+}
+function renderEnt() {
+  entLayer.clearLayers();
+  if (!S.filters.showEnt) return;
+  S.ent.forEach(e => {
+    const m = L.marker([e.lat, e.lng], { icon: eIcon(e), title: e.nom, zIndexOffset: 700 - 10 * (e.rang || 0), keyboard: true }); // le n°1 passe devant
+    m.on('click', () => { if (S.mode) { map.fire('click', { latlng: m.getLatLng() }); return; } openEntreprise(e.id); });
+    entLayer.addLayer(m);
+  });
+}
+
+// zone accessible en voiture en N minutes (isochrone IGN, sens « arrivée » : d'où l'on rejoint l'usine en N min)
+function roundGeom(g) {
+  const r = c => [Math.round(c[0] * 1e5) / 1e5, Math.round(c[1] * 1e5) / 1e5];
+  return g.type === 'Polygon' ? { type: 'Polygon', coordinates: g.coordinates.map(ring => ring.map(r)) }
+    : { type: 'MultiPolygon', coordinates: g.coordinates.map(p => p.map(ring => ring.map(r))) };
+}
+async function isochrone(e, min) {
+  const k = e.id + '|' + min + '|' + ll6(e);
+  if (ZMEM[k]) return ZMEM[k];
+  const cache = store.get('iso', {});
+  if (cache[k] && cache[k].g && Date.now() - cache[k].t < 90 * 864e5) return (ZMEM[k] = cache[k].g);
+  const u = GEOPF + '/navigation/isochrone?resource=bdtopo-valhalla&profile=car&costType=time&costValue=' + min +
+    '&timeUnit=minute&direction=arrival&geometryFormat=geojson&point=' + ll6(e);
+  const r = await fetch(u);
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  const j = await r.json();
+  const g = j && j.geometry;
+  if (!g || !/^(Multi)?Polygon$/.test(g.type) || !Array.isArray(g.coordinates) || !g.coordinates.length) throw new Error('réponse sans zone');
+  const gr = roundGeom(g);
+  ZMEM[k] = gr;
+  cache[k] = { t: Date.now(), g: gr };
+  Object.keys(cache).sort((a, b) => cache[b].t - cache[a].t).slice(12).forEach(x => delete cache[x]); // 12 zones gardées sur le téléphone
+  store.set('iso', cache);
+  return gr;
+}
+function inRing(x, y, ring) {
+  let ins = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const xi = ring[i][0], yi = ring[i][1], xj = ring[j][0], yj = ring[j][1];
+    if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) ins = !ins;
+  }
+  return ins;
+}
+function inPoly(x, y, rings) { if (!rings.length || !inRing(x, y, rings[0])) return false; for (let i = 1; i < rings.length; i++) if (inRing(x, y, rings[i])) return false; return true; }
+function inGeom(lat, lng, g) { return g.type === 'Polygon' ? inPoly(lng, lat, g.coordinates) : g.coordinates.some(p => inPoly(lng, lat, p)); }
+
+function fitWithSheet(bounds) {
+  if (!bounds || !bounds.isValid()) return;
+  if (window.innerWidth < 900) {
+    let h = $('sheet').classList.contains('open') ? $('sheet').getBoundingClientRect().height : 0;
+    if (window.innerHeight - h - 140 < 260) h = 0; // fiche trop haute : on cadre sur tout l'écran, la zone apparaît en fermant la fiche
+    map.fitBounds(bounds, { paddingTopLeft: [16, 130], paddingBottomRight: [16, h + 16], maxZoom: 12 });
+  } else map.fitBounds(bounds, { paddingTopLeft: [40, 110], paddingBottomRight: [460, 40], maxZoom: 12 });
+}
+// téléphone : fermer la fiche et montrer toute la zone (la pastille en haut rouvre la fiche)
+function seeZoneOnMap() {
+  const z = S.zone; if (!z || !z.zones || !z.zones.length) return;
+  closeSheet();
+  setTimeout(() => fitWithSheet(zonesBounds(z.zones)), 280);
+}
+function zonesBounds(list) { let b = null; list.forEach(z => { const x = L.geoJSON(z.g).getBounds(); b = b ? b.extend(x) : x; }); return b; }
+function drawZones(list) {
+  zoneLayer.clearLayers();
+  const one = list.length === 1;
+  list.forEach(({ e, g }) => {
+    if (one) L.geoJSON(g, { interactive: false, style: { color: '#fff', weight: 7, opacity: .85, fill: false } }).addTo(zoneLayer);
+    L.geoJSON(g, { interactive: false, style: { color: e.color, weight: one ? 3.5 : 2.5, opacity: .95, dashArray: one ? null : '8 5',
+      fillColor: e.color, fillOpacity: one ? .13 : .07 } }).addTo(zoneLayer);
+  });
+}
+const zc = document.createElement('div');
+zc.className = 'routechip zonechip'; zc.id = 'zoneChip';
+zc.innerHTML = '<button id="zoneChipOpen"></button><button id="zoneChipClose" aria-label="Masquer la zone">×</button>';
+$('routeChip').insertAdjacentElement('afterend', zc);
+function setZoneChip() {
+  const z = S.zone, chip = $('zoneChip');
+  if (!z) { chip.classList.remove('on'); return; }
+  const e = z.mode === 'one' ? S.entById[z.id] : null;
+  chip.style.background = e ? e.color : '#3a3a3a';
+  $('zoneChipOpen').textContent = '◎ ' + (e ? z.min + ' min autour de ' + e.nom : 'Zones ' + z.min + ' min · ' + S.ent.length + ' entreprises') +
+    (z.st === 'load' ? ' · calcul…' : z.st === 'err' ? ' · échec' : '');
+  chip.classList.add('on');
+}
+$('zoneChipClose').onclick = () => { clearZones(); toast('Zone masquée'); };
+$('zoneChipOpen').onclick = () => { const z = S.zone; if (!z) return; if (z.mode === 'one') openEntreprise(z.id); else openZones(); };
+function clearZones() {
+  ZGEN++; zoneLayer.clearLayers(); S.zone = null; setZoneChip();
+  const v = S.current; if (v && (v.kind === 'e' || v.kind === 'zones')) updateZoneBox();
+}
+function updateZoneBox() {
+  const v = S.current, box = $('z-box');
+  if (!v || !box) return;
+  if (v.kind === 'e') { box.innerHTML = zoneBoxHTML(S.entById[v.id]); bindZoneBox(v.id); }
+  else if (v.kind === 'zones') { box.innerHTML = zonesStatsHTML(); bindZonesSheet(); }
+}
+async function showZone(id, fit) {
+  const e = S.entById[id]; if (!e) return;
+  const min = zoneMin(), g = ++ZGEN;
+  S.zone = { mode: 'one', id, min, st: 'load' };
+  setZoneChip(); updateZoneBox();
+  try {
+    const geom = await isochrone(e, min);
+    if (g !== ZGEN) return;
+    S.zone = { mode: 'one', id, min, st: 'ok', zones: [{ e, g: geom }] };
+    drawZones(S.zone.zones);
+    if (fit) fitWithSheet(zonesBounds(S.zone.zones));
+  } catch (err) {
+    if (g !== ZGEN) return;
+    zoneLayer.clearLayers();
+    S.zone = { mode: 'one', id, min, st: 'err', msg: err.message };
+  }
+  setZoneChip(); updateZoneBox();
+}
+async function showAllZones() {
+  if (!S.ent.length) return;
+  const min = zoneMin(), g = ++ZGEN, out = [];
+  S.zone = { mode: 'all', min, st: 'load', zones: out };
+  setZoneChip(); updateZoneBox();
+  for (const e of S.ent) {
+    try { out.push({ e, g: await isochrone(e, min) }); } catch (err) { /* une zone manquante : on montre les autres */ }
+    if (g !== ZGEN) return;
+    drawZones(out);
+  }
+  S.zone = { mode: 'all', min, st: out.length ? 'ok' : 'err', zones: out, missing: S.ent.length - out.length, msg: out.length ? '' : 'connexion ?' };
+  if (out.length) fitWithSheet(zonesBounds(out));
+  setZoneChip(); updateZoneBox();
+}
+// pensions (filtres actuels) et repères situés dans les zones affichées
+function inZones(lat, lng) { return ((S.zone && S.zone.zones) || []).filter(z => inGeom(lat, lng, z.g)).map(z => z.e); }
+function zoneContent() {
+  const ps = [], rs = [];
+  S.pensions.filter(passes).forEach(p => { const q = pPos(p), es = inZones(q.lat, q.lng); if (es.length) ps.push({ p, es }); });
+  S.reperes.forEach(r => { const es = inZones(+r.lat, +r.lng); if (es.length) rs.push({ r, es }); });
+  const note = x => (S.suivi[x.p.id] || {}).note || 0;
+  ps.sort((a, b) => b.es.length - a.es.length || note(b) - note(a) || a.p.nom.localeCompare(b.p.nom, 'fr'));
+  return { ps, rs };
+}
+function zoneRowsHTML(ps, rs, showRanks) {
+  const rk = es => showRanks ? ' · ' + (es.length === S.ent.length ? 'toutes' : 'n° ' + es.map(e => e.rang).sort((a, b) => a - b).join(', ')) : '';
+  return (ps.length ? '<ul class="list">' + ps.map(({ p, es }) => {
+    const s = S.suivi[p.id] || {};
+    return '<li><button data-zp="' + esc(p.id) + '"><span class="n">' + esc(p.nom) + '</span><span class="m">' + esc(p.commune) + ' (' + esc(p.dept) + ') · ' + esc(s.statut || 'À contacter') + rk(es) + '</span><span class="s">' + (s.note ? s.note + ' / 5' : '') + '</span></button></li>';
+  }).join('') + '</ul>' : '<p class="empty" style="margin:6px 0">Aucune pension de la carte dans la zone avec les filtres actuels.</p>') +
+    (rs.length ? '<h3 style="margin:14px 0 4px;font-size:15px">Vos repères dans la zone</h3><ul class="list">' + rs.map(({ r, es }) => '<li><button data-zr="' + esc(r.id) + '"><span class="n">' + esc(r.nom) + '</span><span class="m">' + esc((RTYPES[r.type] || RTYPES.autre).label) + rk(es) + '</span></button></li>').join('') + '</ul>' : '');
+}
+function bindZoneLists() {
+  $('sheetBody').querySelectorAll('[data-zp]').forEach(b => b.onclick = () => openPension(b.dataset.zp));
+  $('sheetBody').querySelectorAll('[data-zr]').forEach(b => b.onclick = () => openRepere(b.dataset.zr));
+}
+function minSegHTML() {
+  const m = zoneMin();
+  return '<div class="seg" id="z-min">' + ZMINS.map(x => '<button data-m="' + x + '" class="' + (x === m ? 'on' : '') + '">' + x + ' min</button>').join('') + '</div>';
+}
+function zoneBoxHTML(e) {
+  const z = S.zone, m = zoneMin();
+  let h = '<h3>Zone accessible en voiture</h3>' + minSegHTML();
+  if (z && z.mode === 'all' && z.st !== 'err') {
+    return h + '<p style="margin:10px 0 0">Les zones des ' + S.ent.length + ' entreprises sont affichées ensemble.</p>' +
+      '<div class="actions"><button class="btn hay" id="z-one">Seulement celle-ci</button><button class="btn" id="z-cmp">Voir la comparaison</button><button class="btn" id="z-hide">Masquer les zones</button></div>';
+  }
+  if (!z || z.mode !== 'one' || z.id !== e.id) return h + '<div class="actions"><button class="btn hay" id="z-show">Afficher la zone de ' + m + ' min</button></div>';
+  if (z.st === 'load') return h + '<p class="rt-res">Calcul de la zone de ' + z.min + ' min…</p>';
+  if (z.st === 'err') return h + '<p class="rt-res">Zone impossible à calculer (' + esc(z.msg || 'erreur') + '). Il faut une connexion.</p><div class="actions"><button class="btn hay" id="z-show">Réessayer</button></div>';
+  const { ps, rs } = zoneContent();
+  return h + '<p style="margin:10px 0 6px">La zone colorée montre d’où l’on rejoint l’usine en <b>' + z.min + ' min de voiture</b> au plus. ' +
+    '<b>' + ps.length + ' pension' + (ps.length > 1 ? 's' : '') + '</b> de la carte s’y trouve' + (ps.length > 1 ? 'nt' : '') + ' (avec les filtres actuels).</p>' +
+    '<div class="actions" style="margin-top:4px"><button class="btn pri" id="z-see">Voir la zone sur la carte</button></div>' +
+    zoneRowsHTML(ps, rs, false) +
+    '<div class="actions"><button class="btn" id="z-all">Comparer les ' + S.ent.length + ' zones</button><button class="btn" id="z-hide">Masquer la zone</button></div>' +
+    '<p class="small">Calcul de l’IGN (Géoplateforme), trafic fluide, sans les bouchons du matin ou du soir.</p>';
+}
+function bindZoneBox(id) {
+  const b = $('sheetBody');
+  b.querySelectorAll('#z-min [data-m]').forEach(x => x.onclick = () => {
+    store.set('zoneMin', +x.dataset.m);
+    if (S.zone && S.zone.mode === 'all') showAllZones(); else showZone(id, true);
+  });
+  const on = (sel, fn) => { const el = $(sel); if (el) el.onclick = fn; };
+  on('z-show', () => showZone(id, true));
+  on('z-one', () => showZone(id, true));
+  on('z-all', () => openZones(false, true));
+  on('z-cmp', () => openZones());
+  on('z-hide', () => { clearZones(); toast('Zone masquée'); });
+  on('z-see', seeZoneOnMap);
+  bindZoneLists();
+}
+
+function openEntreprise(id, keep) {
+  const e = S.entById[id]; if (!e) return;
+  if (!keep) { S.sel = { kind: 'e', id }; renderMarkers(); }
+  const st = getStart(), isStart = st && st.src === 'addr' && st.ent === e.id;
+  const tel = (e.tel || '').replace(/[^\d+]/g, '');
+  const site = safeUrl(e.web);
+  const pay = Array.isArray(e.brut) && e.brut.length === 2
+    ? '≈ ' + eurosFR(netOf(e.brut[0])) + ' à ' + eurosFR(netOf(e.brut[1])) + ' € net par mois<br><span class="small">Estimation du dossier : ' + eurosFR(e.brut[0]) + ' à ' + eurosFR(e.brut[1]) +
+      ' € brut par mois, primes de poste et 13e mois compris. Net calculé à 79 % du brut (non-cadre, avant mutuelle et impôt).</span>' : '';
+  const interim = (e.interim || []).map(a => esc(a.nom) + (a.tel ? ' : <a href="tel:' + esc(a.tel.replace(/[^\d+]/g, '')) + '">' + esc(a.tel) + '</a> · <button class="lnk" data-copy="' + esc(a.tel) + '">copier</button>' : '') +
+    (a.email ? '<br><a href="mailto:' + esc(a.email) + '">' + esc(a.email) + '</a> · <button class="lnk" data-copy="' + esc(a.email) + '">copier</button>' : '')).join('<br>');
+  const html =
+    '<div class="tags"><span class="tag" style="background:' + esc(e.color) + ';color:#fff;border-color:transparent">N°' + esc(e.rang) + ' du dossier emploi</span>' +
+    (e.rythme ? '<span class="tag">' + esc(e.rythme) + '</span>' : '') + '</div>' +
+    '<div class="sec" id="z-box">' + zoneBoxHTML(e) + '</div>' +
+    '<div class="sec"><h3>Fiche</h3><dl class="kv">' +
+    '<dt>Site</dt><dd>' + esc(e.site) + '</dd>' +
+    '<dt>Activité</dt><dd>' + esc(e.activite) + '</dd>' +
+    '<dt>Adresse</dt><dd>' + esc(e.adresse) + '</dd>' +
+    '<dt>Standard</dt><dd>' + (e.tel ? '<a href="tel:' + esc(tel) + '">' + esc(e.tel) + '</a> · <button class="lnk" data-copy="' + esc(e.tel) + '">copier</button>' + (e.tel_note ? '<br><span class="small">' + esc(e.tel_note) + '</span>' : '') : '<span class="unk">Non trouvé</span>') + '</dd>' +
+    (site ? '<dt>Site web</dt><dd><a href="' + esc(site) + '" target="_blank" rel="noopener">' + esc(site.replace(/^https?:\/\//, '').replace(/\/$/, '')) + '</a></dd>' : '') +
+    (pay ? '<dt>Salaire</dt><dd>' + pay + '</dd>' : '') +
+    (e.annuel ? '<dt>Sur l’année</dt><dd>' + esc(e.annuel) + '<br><span class="small">Estimation du dossier, en brut.</span></dd>' : '') +
+    (isStart ? '' : travelLineHTML()) +
+    '</dl></div>' +
+    (e.pourquoi ? '<div class="sec"><h3>Pourquoi dans le top 5</h3><p style="margin:0">' + esc(e.pourquoi) + '</p></div>' : '') +
+    ((e.communes || []).length ? '<div class="sec"><h3>Communes conseillées par le dossier</h3><p style="margin:0">' + e.communes.map(esc).join(' · ') + '</p></div>' : '') +
+    (interim ? '<div class="sec"><h3>Agences d’intérim</h3><p style="margin:0">' + interim + '</p><p class="small">Numéros repris du dossier, non revérifiés.</p></div>' : '') +
+    '<div class="actions"><button class="btn hay" id="e-route">Itinéraire</button>' +
+    (e.tel ? '<a class="btn" href="tel:' + esc(tel) + '">Appeler</a>' : '') +
+    (isStart ? '' : '<button class="btn" id="e-start">Départ des trajets</button>') + '</div>' +
+    (isStart ? '<p class="small">C’est le point de départ des trajets : chaque fiche de pension affiche le temps de route depuis cette usine.</p>'
+      : '<p class="small">« Départ des trajets » : chaque fiche de pension affichera le temps de route depuis cette usine.</p>') +
+    '<div class="sec"><h3>Vérification</h3><p style="margin:0">' + esc(e.verif || '') + '</p>' +
+    '<p class="small">Salaires, recrutements et communes viennent du dossier fourni et n’ont pas été revérifiés. Position : ' + esc(e.position || '') + '.</p>' +
+    ((e.sources || []).length ? '<ul class="srcs">' + e.sources.map(x => { const u = safeUrl(x.u); return '<li>' + (u ? '<a href="' + esc(u) + '" target="_blank" rel="noopener">' + esc(x.t) + '</a>' : esc(x.t)) + '</li>'; }).join('') + '</ul>' : '') + '</div>';
+  openSheet(e.nom, e.commune, html, { kind: 'e', id });
+  bindCopy(); bindZoneBox(id);
+  $('e-route').onclick = () => openRoute({ nom: e.nom, lat: +e.lat, lng: +e.lng, back: { kind: 'e', id } });
+  const sb = $('e-start'); if (sb) sb.onclick = () => { setStart({ src: 'addr', nom: e.nom + ' · ' + e.commune, lat: +e.lat, lng: +e.lng, ent: e.id }); toast('Départ des trajets : ' + e.nom); openEntreprise(id, true); };
+  if (!isStart) fillTravelLine({ lat: +e.lat, lng: +e.lng });
+  if (keep) return;
+  const z = S.zone;
+  if (z && z.mode === 'all' && z.st !== 'err') return; // comparaison affichée : on la garde
+  if (z && z.mode === 'one' && z.id === id && z.min === zoneMin() && z.st === 'ok') { fitWithSheet(zonesBounds(z.zones)); return; }
+  focusOn(e.lat, e.lng, 10);
+  showZone(id, true);
+}
+
+function zonesStatsHTML() {
+  const z = S.zone;
+  let h = '<h3>Durée de trajet</h3>' + minSegHTML() +
+    '<ul class="list" style="margin-top:10px">' + S.ent.map(e => {
+      const ok = z && z.zones && z.zones.some(x => x.e === e);
+      return '<li><button data-ze="' + esc(e.id) + '"><span class="n"><span class="zsw" style="background:' + esc(e.color) + '"></span>' + esc(e.rang + '. ' + e.nom) + '</span><span class="m">' + esc(e.commune) +
+        (z && z.st === 'load' && !ok ? ' · calcul…' : z && z.st !== 'load' && !ok ? ' · zone non calculée' : '') + '</span></button></li>';
+    }).join('') + '</ul>';
+  if (!z || z.mode !== 'all') return h + '<div class="actions"><button class="btn hay" id="zs-show">Afficher les ' + S.ent.length + ' zones</button></div>';
+  if (z.st === 'load') return h + '<p class="rt-res">Calcul des zones… (' + z.zones.length + ' / ' + S.ent.length + ')</p>';
+  if (z.st === 'err') return h + '<p class="rt-res">Zones impossibles à calculer (' + esc(z.msg || 'erreur') + ').</p><div class="actions"><button class="btn hay" id="zs-show">Réessayer</button></div>';
+  const { ps, rs } = zoneContent();
+  const all = ps.filter(x => x.es.length === z.zones.length).length;
+  return h + '<p style="margin:12px 0 6px">Là où les zones se superposent, la couleur est plus foncée : on y est à moins de ' + z.min + ' min de plusieurs usines. ' +
+    '<b>' + all + '</b> pension' + (all > 1 ? 's' : '') + ' (filtres actuels) ' + (all > 1 ? 'sont' : 'est') + ' dans toutes les zones affichées.' +
+    (z.missing ? ' <span style="color:var(--red)">' + z.missing + ' zone(s) n’ont pas pu être calculées.</span>' : '') + '</p>' +
+    '<h3 style="margin:12px 0 4px;font-size:15px">Pensions dans au moins une zone (' + ps.length + ')</h3>' +
+    '<p class="small" style="margin:0 0 4px">Les mieux placées d’abord : nombre d’usines à portée, puis note d’Élodie.</p>' +
+    '<div class="actions" style="margin-top:4px"><button class="btn pri" id="zs-see">Voir les zones sur la carte</button></div>' +
+    zoneRowsHTML(ps, rs, true) +
+    '<div class="actions"><button class="btn" id="zs-hide">Masquer les zones</button></div>' +
+    '<p class="small">Calcul de l’IGN (Géoplateforme), trafic fluide, sans les bouchons.</p>';
+}
+function bindZonesSheet() {
+  const b = $('sheetBody');
+  b.querySelectorAll('#z-min [data-m]').forEach(x => x.onclick = () => { store.set('zoneMin', +x.dataset.m); showAllZones(); });
+  b.querySelectorAll('[data-ze]').forEach(x => x.onclick = () => openEntreprise(x.dataset.ze));
+  const sh = $('zs-show'); if (sh) sh.onclick = () => showAllZones();
+  const hd = $('zs-hide'); if (hd) hd.onclick = () => { clearZones(); toast('Zones masquées'); };
+  const se = $('zs-see'); if (se) se.onclick = seeZoneOnMap;
+  bindZoneLists();
+}
+function openZones(keep, start) {
+  if (!S.ent.length) return;
+  if (!keep && S.sel && S.sel.kind === 'e') { S.sel = null; renderMarkers(); }
+  openSheet('Zones de trajet', 'Entreprises du dossier emploi', '<div id="z-box">' + zonesStatsHTML() + '</div>', { kind: 'zones' });
+  bindZonesSheet();
+  if (keep) return;
+  if (start || !S.zone || S.zone.mode !== 'all') showAllZones();
+  else if (S.zone.st === 'ok') fitWithSheet(zonesBounds(S.zone.zones));
 }
 
 /* ---------- divers ---------- */
@@ -1331,6 +1638,20 @@ async function start() {
   renderMarkers();
   pull();
   geocodeAll();
+  loadEntreprises();
+}
+// fichier séparé et facultatif : s'il manque, la carte marche comme avant
+function loadEntreprises() {
+  fetch('data/entreprises.json', { cache: 'no-cache' })
+    .then(r => r.ok ? r.json() : null)
+    .then(j => {
+      if (!j || !Array.isArray(j.entreprises)) return;
+      S.entMeta = { maj: j.maj, source: j.source };
+      S.ent = j.entreprises.filter(e => e && e.id && isFinite(e.lat) && isFinite(e.lng)).sort((a, b) => a.rang - b.rang);
+      S.entById = {}; S.ent.forEach(e => { S.entById[e.id] = e; });
+      renderMarkers();
+    })
+    .catch(() => { /* pas de fichier entreprises : rien à afficher */ });
 }
 start();
 })();

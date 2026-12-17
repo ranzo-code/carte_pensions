@@ -1,0 +1,161 @@
+{
+  "maj": "2026-12-17",
+  "source": "Dossier stratégique emploi industrie 5x8 / VSD, secteur Chanoz-Châtenay (17/12/2026), top 5 des fiches détaillées",
+  "entreprises": [
+    {
+      "id": "kem-one-balan",
+      "rang": 1,
+      "nom": "Kem One",
+      "alias": "Arkema plateforme Balan PVC",
+      "site": "Usine de Balan (plateforme chimique)",
+      "commune": "Balan (01)",
+      "activite": "Fabrication de PVC · Seveso seuil haut",
+      "adresse": "258 route de Saint-Maurice-de-Gourdans, 01360 Balan",
+      "tel": "04 72 25 29 29",
+      "web": "https://www.kemone.com",
+      "lat": 45.847367,
+      "lng": 5.101498,
+      "position": "Coordonnées de la fiche Géorisques de l'usine",
+      "color": "#ef6c00",
+      "rythme": "5x8",
+      "brut": [2700, 3250],
+      "annuel": "42 000 à 49 000 € par an (salaire + épargne salariale)",
+      "pourquoi": "Chimie lourde Seveso en vrai 5x8, très proche du poste chez Axens. Le dossier signale des recrutements directs en décembre 2026.",
+      "communes": ["Villars-les-Dombes", "Versailleux", "Joyeux", "Le Plantay", "Marlieux"],
+      "interim": [
+        { "nom": "Manpower Dagneux", "tel": "04 37 85 82 00" },
+        { "nom": "Synergie Montluel", "tel": "04 72 25 40 56" },
+        { "nom": "Adecco Beynost", "tel": "04 78 06 15 56" }
+      ],
+      "verif": "Adresse et standard confirmés (Géorisques, PagesJaunes). Usine classée Seveso seuil haut.",
+      "sources": [
+        { "t": "Géorisques : fiche Seveso de Kem One Balan", "u": "https://www.georisques.gouv.fr/webappReport/ws/installations/document/XbMT0RGhkGzhwvvAshha23AXaxb1sx6Q" },
+        { "t": "PagesJaunes : Kem One, Balan", "u": "https://www.pagesjaunes.fr/pros/50009956" }
+      ]
+    },
+    {
+      "id": "coatex-genay",
+      "rang": 2,
+      "nom": "Coatex (Arkema)",
+      "alias": "Arkema Genay ZI Lyon-Nord",
+      "site": "Site de Genay, ZI Lyon-Nord",
+      "commune": "Genay (69)",
+      "activite": "Additifs et polymères acryliques · Seveso seuil haut",
+      "adresse": "35 rue Ampère, ZI Lyon-Nord, 69730 Genay",
+      "tel": "04 72 08 20 00",
+      "web": "https://www.coatex.com",
+      "lat": 45.89075,
+      "lng": 4.82363,
+      "position": "Adresse placée par l'IGN (numéro de rue)",
+      "color": "#00838f",
+      "rythme": "5x8 (et 3x8)",
+      "brut": [2650, 3200],
+      "annuel": "44 000 à 52 000 € par an (salaire + épargne salariale)",
+      "pourquoi": "Filiale à 100 % d'Arkema : deuxième meilleur gain annuel du dossier. Les postes en direct sont plus rares : l'entrée se fait souvent par l'intérim.",
+      "communes": ["Ambérieux-en-Dombes", "Sainte-Olive", "Saint-Trivier-sur-Moignans", "Lapeyrouse", "Monthieux"],
+      "interim": [
+        { "nom": "Manpower Neuville-sur-Saône", "tel": "04 37 40 87 00" },
+        { "nom": "Randstad Neuville-sur-Saône", "tel": "04 78 91 68 63" },
+        { "nom": "Adecco Neuville-sur-Saône", "tel": "04 78 91 21 72" }
+      ],
+      "verif": "Adresse et standard confirmés (Géorisques). L'usine elle-même est rue de la Champagne, dans la même zone industrielle.",
+      "sources": [
+        { "t": "Géorisques : fiche de Coatex Genay", "u": "https://georisques.gouv.fr/webappReport/ws/installations/document/8ac510ca6bff0bbc016bff321d38007e" }
+      ]
+    },
+    {
+      "id": "hexcel-dagneux",
+      "rang": 3,
+      "nom": "Hexcel Composites",
+      "alias": "Hexcel Fibers Randstad Inhouse",
+      "site": "Site de Dagneux",
+      "commune": "Dagneux (01)",
+      "activite": "Matériaux composites pour l'aéronautique (pré-imprégnés)",
+      "adresse": "45 rue de la Plaine, 01120 Dagneux",
+      "tel": "04 72 25 26 27",
+      "web": "https://www.hexcel.com/contact-us/hexcel-dagneux/",
+      "lat": 45.841315,
+      "lng": 5.064028,
+      "position": "Adresse placée par l'IGN (numéro de rue)",
+      "color": "#6d4c41",
+      "rythme": "5x8",
+      "brut": [2550, 3050],
+      "annuel": null,
+      "pourquoi": "Embauche rapide en 5x8 selon le dossier, grâce à une agence Randstad installée sur le site.",
+      "communes": ["Villars-les-Dombes", "Birieux", "Saint-Marcel-en-Dombes", "Versailleux"],
+      "interim": [
+        { "nom": "Randstad Inhouse (sur le site)", "tel": "04 72 00 46 85" },
+        { "nom": "Randstad Inhouse, mobile recrutement", "tel": "06 13 40 71 08", "email": "inhhda.dagneux@randstad.fr" }
+      ],
+      "verif": "Attention : le dossier l'appelle « Hexcel Fibers », mais le site de Dagneux est Hexcel Composites, qui fabrique des pré-imprégnés. La fibre de carbone (fours d'oxydation et de carbonisation, décrits dans le dossier) est produite par Hexcel Fibers à Roussillon, en Isère. Le standard 04 72 25 26 27 est celui du site Hexcel.",
+      "sources": [
+        { "t": "Hexcel : site de Dagneux (adresse et téléphone)", "u": "https://www.hexcel.com/?p=7912" },
+        { "t": "DREAL : Hexcel Composites Dagneux, fabrication de pré-imprégnés", "u": "https://georisques.gouv.fr/webappReport/ws/installations/document/8ac510ca5c5e9464015c5ea1ed3d0003" },
+        { "t": "Géorisques : Hexcel Fibers est à Roussillon (38)", "u": "https://georisques.gouv.fr/webappReport/ws/installations/document/VUOG789eNq9agykTFdnKyUFHQtI9TWrd" }
+      ]
+    },
+    {
+      "id": "sanofi-neuville",
+      "rang": 4,
+      "nom": "Sanofi",
+      "alias": "Sanofi Winthrop Pasteur vaccins bioproduction",
+      "site": "Site de Neuville-sur-Saône (vaccins)",
+      "commune": "Neuville-sur-Saône (69)",
+      "activite": "Production de vaccins et biomédicaments",
+      "adresse": "31-33 quai Armand-Barbès, 69250 Neuville-sur-Saône",
+      "tel": "04 72 08 45 00",
+      "tel_note": "numéro du dossier, je ne l'ai pas retrouvé ailleurs",
+      "web": "https://jobs.sanofi.com",
+      "lat": 45.88052,
+      "lng": 4.830537,
+      "position": "Adresse placée par l'IGN (numéro de rue)",
+      "color": "#ad1457",
+      "rythme": "5x8 et VSD (week-end)",
+      "brut": [2650, 3250],
+      "annuel": "46 000 à 55 000 € par an (dont 6 000 à 10 000 € d'épargne salariale)",
+      "pourquoi": "Premier du dossier en gain annuel, mais l'entrée passe en général par 12 à 18 mois d'intérim et par les normes pharmaceutiques (salle blanche). Le pont roulant n'y sert pas.",
+      "communes": ["Ambérieux-en-Dombes", "Ars-sur-Formans", "Savigneux", "Monthieux"],
+      "interim": [
+        { "nom": "Gi Life Sciences Lyon", "tel": "04 78 92 47 05" },
+        { "nom": "Supplay Lyon Scientifique", "tel": "04 78 78 00 70" },
+        { "nom": "Randstad Neuville-sur-Saône", "tel": "04 78 91 68 63" },
+        { "nom": "Manpower Neuville-sur-Saône", "tel": "04 37 40 87 00" }
+      ],
+      "verif": "Adresse confirmée (Géorisques : Sanofi Winthrop Industrie, site de Neuville). Le standard vient du dossier : je ne l'ai pas retrouvé dans une autre source.",
+      "sources": [
+        { "t": "Géorisques : inspection du site Sanofi de Neuville (déc. 2025)", "u": "https://www.georisques.gouv.fr/webappReport/ws/installations/inspection/gJpSusshL5g3LtRS84lb5mTSNOd2jdQ0" }
+      ]
+    },
+    {
+      "id": "toray-saint-maurice",
+      "rang": 5,
+      "nom": "Toray Films Europe",
+      "alias": "Toray films polyester",
+      "site": "Usine de Saint-Maurice-de-Beynost",
+      "commune": "Saint-Maurice-de-Beynost (01)",
+      "activite": "Films plastiques polyester (PET) et polypropylène",
+      "adresse": "Place d'Arménie, 01700 Saint-Maurice-de-Beynost",
+      "tel": "04 72 88 16 00",
+      "web": null,
+      "lat": 45.825859,
+      "lng": 4.981386,
+      "position": "Adresse placée par l'IGN (place d'Arménie)",
+      "color": "#283593",
+      "rythme": "5x8",
+      "brut": [2550, 3050],
+      "annuel": null,
+      "pourquoi": "Selon le dossier, le poste réunit pupitre, pont roulant et chariot en 5x8. L'épargne salariale y est plus modeste que chez Arkema ou Sanofi.",
+      "communes": ["Saint-Marcel-en-Dombes", "Monthieux", "Birieux", "Villars-les-Dombes"],
+      "interim": [
+        { "nom": "Adecco Beynost", "tel": "04 78 06 15 56" },
+        { "nom": "Manpower Dagneux", "tel": "04 37 85 82 00" },
+        { "nom": "Synergie Montluel", "tel": "04 72 25 40 56" }
+      ],
+      "verif": "Adresse et standard confirmés (annuaire Polymeris, Géorisques). Site non classé Seveso.",
+      "sources": [
+        { "t": "Annuaire Polymeris : Toray Films Europe", "u": "https://annuaire.polymeris.fr/Verzeichnis-TORAY-Films-Europe.html" },
+        { "t": "Géorisques : inspection de Toray Films Europe (déc. 2022)", "u": "https://georisques.gouv.fr/webappReport/ws/installations/inspection/5ARes21Wp7AboUsy4lhTq1u2aiY28Qs6" }
+      ]
+    }
+  ]
+}
